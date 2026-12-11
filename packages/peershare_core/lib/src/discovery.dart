@@ -50,8 +50,12 @@ class DiscoveryAnnouncement {
       final port = (json['p'] as num?)?.toInt();
       final tag = json['t'] as String?;
       final bucket = (json['b'] as num?)?.toInt();
-      if (instanceId == null || tag == null || port == null || bucket == null) return null;
-      if (instanceId.length > 64 || tag.length > 64 || port <= 0 || port > 65535) return null;
+      if (instanceId == null || tag == null || port == null || bucket == null)
+        return null;
+      if (instanceId.length > 64 ||
+          tag.length > 64 ||
+          port <= 0 ||
+          port > 65535) return null;
       final alias = (json['a'] as String?)?.trim();
       return DiscoveryAnnouncement(
         instanceId: instanceId,
@@ -59,7 +63,8 @@ class DiscoveryAnnouncement {
         port: port,
         tag: tag,
         bucket: bucket,
-        timestamp: (json['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        timestamp: (json['ts'] as num?)?.toInt() ??
+            DateTime.now().millisecondsSinceEpoch,
       );
     } catch (_) {
       return null;
@@ -72,8 +77,9 @@ class DiscoveryAnnouncement {
 /// `HMAC-SHA256(deviceId, "peershare-eid-v1|bucket")` means only devices that
 /// already know a peer's DeviceId can recognise its beacon. A passive observer
 /// sees a different random value every 10 minutes and cannot track the device.
-String discoveryTag(String deviceId, int bucket) =>
-    hmacSha256Hex(utf8.encode(deviceId), utf8.encode('peershare-eid-v1|$bucket')).substring(0, 24);
+String discoveryTag(String deviceId, int bucket) => hmacSha256Hex(
+        utf8.encode(deviceId), utf8.encode('peershare-eid-v1|$bucket'))
+    .substring(0, 24);
 
 int discoveryBucket([DateTime? now]) =>
     (now ?? DateTime.now()).toUtc().millisecondsSinceEpoch ~/ (10 * 60 * 1000);
@@ -84,7 +90,7 @@ class DiscoveryService {
     required this.store,
     required this.port,
     this.discoveryPort = 53318,
-    this.enabled = true,
+    this.enabled = false,
     this.stealthAlias = false,
     List<InternetAddress>? groups,
     List<DiscoverySeed>? seeds,
@@ -115,13 +121,14 @@ class DiscoveryService {
   Timer? _sweepTimer;
   bool _running = false;
   String _status = 'starting';
-  final DateTime _startedAt = DateTime.now();
+  DateTime _startedAt = DateTime.now();
 
   String get instanceId => _instanceId;
   String get status => _status;
   bool get multicastActive => _socketV4 != null;
   bool get isolationSuspected =>
       _running &&
+      enabled &&
       _peers.isEmpty &&
       DateTime.now().difference(_startedAt) > const Duration(seconds: 20);
 
@@ -131,13 +138,53 @@ class DiscoveryService {
   Future<void> start() async {
     if (_running) return;
     _running = true;
+    _startedAt = DateTime.now();
     if (enabled) {
       await _openSockets();
       _announce();
-      _announceTimer = Timer.periodic(const Duration(seconds: 1), (_) => _announce());
+      _announceTimer =
+          Timer.periodic(const Duration(seconds: 1), (_) => _announce());
       _sweepTimer = Timer.periodic(const Duration(seconds: 2), (_) => _sweep());
     }
-    _setStatus(enabled ? (_socketV4 == null ? 'unicast fallback' : 'discovering') : 'discovery off');
+    _setStatus(enabled
+        ? (_socketV4 == null ? 'unicast fallback' : 'discovering')
+        : 'discovery off');
+  }
+
+  /// Turns multicast beacons on or off while the app is running.
+  ///
+  /// Discovery is opt-in: when disabled the socket is closed, timers stop and
+  /// known peers are forgotten, so the device sends no unsolicited traffic.
+  Future<void> setEnabled(bool value) async {
+    if (enabled == value) return;
+    enabled = value;
+    if (!_running) return;
+    if (value) {
+      _startedAt = DateTime.now();
+      await _openSockets();
+      _announce();
+      _announceTimer ??=
+          Timer.periodic(const Duration(seconds: 1), (_) => _announce());
+      _sweepTimer ??=
+          Timer.periodic(const Duration(seconds: 2), (_) => _sweep());
+      _setStatus(_socketV4 == null ? 'unicast fallback' : 'discovering');
+    } else {
+      _announceTimer?.cancel();
+      _announceTimer = null;
+      _sweepTimer?.cancel();
+      _sweepTimer = null;
+      _socketV4?.close();
+      _socketV6?.close();
+      _socketV4 = null;
+      _socketV6 = null;
+      final keys = _peers.keys.toList();
+      _peers.clear();
+      _lastSeen.clear();
+      for (final key in keys) {
+        onPeerLost(key);
+      }
+      _setStatus('discovery off');
+    }
   }
 
   Future<void> _openSockets() async {
@@ -176,7 +223,8 @@ class DiscoveryService {
       socketV6.listen((event) {
         if (event == RawSocketEvent.read) {
           final datagram = socketV6.receive();
-          if (datagram != null) _handlePayload(datagram.data, datagram.address.address);
+          if (datagram != null)
+            _handlePayload(datagram.data, datagram.address.address);
         }
       });
       _socketV6 = socketV6;
@@ -195,14 +243,16 @@ class DiscoveryService {
   void _handlePayload(Uint8List data, String host) {
     final announcement = DiscoveryAnnouncement.tryParse(data);
     if (announcement == null || announcement.instanceId == _instanceId) return;
-    if (announcement.tag == discoveryTag(identity.deviceId, announcement.bucket)) {
+    if (announcement.tag ==
+        discoveryTag(identity.deviceId, announcement.bucket)) {
       return; // Loopback of our own beacon.
     }
 
     String? matchedId;
     for (final contact in store.contacts) {
       for (var offset = -1; offset <= 1; offset++) {
-        if (discoveryTag(contact.deviceId, announcement.bucket + offset) == announcement.tag) {
+        if (discoveryTag(contact.deviceId, announcement.bucket + offset) ==
+            announcement.tag) {
           matchedId = contact.deviceId;
           break;
         }
@@ -213,7 +263,9 @@ class DiscoveryService {
     final key = matchedId ?? '${announcement.instanceId}';
     final existing = _peers[key];
     final peer = DiscoveredPeer(
-      alias: matchedId != null ? (store.contact(matchedId)?.alias ?? announcement.alias) : announcement.alias,
+      alias: matchedId != null
+          ? (store.contact(matchedId)?.alias ?? announcement.alias)
+          : announcement.alias,
       host: host,
       port: announcement.port,
       lastSeen: DateTime.now().millisecondsSinceEpoch,
@@ -343,7 +395,11 @@ String buildPairingUri({
 }
 
 class PairLink {
-  PairLink({required this.host, required this.port, required this.otp, required this.alias});
+  PairLink(
+      {required this.host,
+      required this.port,
+      required this.otp,
+      required this.alias});
 
   final String host;
   final int port;
@@ -371,4 +427,5 @@ class PairLink {
   }
 }
 
-String uriHost(String host) => host.contains(':') && !host.startsWith('[') ? '[$host]' : host;
+String uriHost(String host) =>
+    host.contains(':') && !host.startsWith('[') ? '[$host]' : host;

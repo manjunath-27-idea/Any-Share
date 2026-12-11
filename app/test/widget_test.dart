@@ -16,8 +16,9 @@ void main() {
     expect(formatDuration(const Duration(minutes: 3)), '3m');
   });
 
-  testWidgets('home shell shows the startup state before initialization',
-      (tester) async {
+  testWidgets('home shell shows the startup state before initialization', (
+    tester,
+  ) async {
     final controller = AppController();
     addTearDown(controller.dispose);
     await tester.pumpWidget(

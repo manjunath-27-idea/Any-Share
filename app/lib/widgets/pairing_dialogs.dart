@@ -127,8 +127,8 @@ class _MyCodeDialogState extends State<_MyCodeDialog> {
                   code == null
                       ? ''
                       : code.isExpired
-                          ? 'Expired — generating a new code'
-                          : 'Valid for ${code.secondsRemaining}s',
+                      ? 'Expired — generating a new code'
+                      : 'Valid for ${code.secondsRemaining}s',
                   style: theme.textTheme.bodySmall,
                 ),
               ),
@@ -191,7 +191,9 @@ Future<void> showPairDeviceDialog(
             final result = await action();
             if (!dialogContext.mounted) return;
             Navigator.of(dialogContext).pop();
-            if (screenContext.mounted) await showSasDialog(screenContext, result);
+            if (screenContext.mounted) {
+              await showSasDialog(screenContext, result);
+            }
           } catch (e) {
             setState(() => error = _describe(e));
           } finally {
@@ -208,7 +210,9 @@ Future<void> showPairDeviceDialog(
         }
 
         return AlertDialog(
-          title: Text(peer == null ? 'Pair a device' : 'Pair with ${peer.alias}'),
+          title: Text(
+            peer == null ? 'Pair a device' : 'Pair with ${peer.alias}',
+          ),
           content: SizedBox(
             width: 380,
             child: Form(
@@ -235,7 +239,9 @@ Future<void> showPairDeviceDialog(
                         prefixIcon: Icon(Icons.lan_outlined),
                       ),
                       validator: (value) =>
-                          (value == null || value.trim().isEmpty) ? 'Required' : null,
+                          (value == null || value.trim().isEmpty)
+                          ? 'Required'
+                          : null,
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
@@ -269,8 +275,8 @@ Future<void> showPairDeviceDialog(
                       ),
                       validator: (value) =>
                           RegExp(r'^\d{6}$').hasMatch(value ?? '')
-                              ? null
-                              : 'Six digits',
+                          ? null
+                          : 'Six digits',
                     ),
                     const SizedBox(height: 20),
                     Row(
@@ -284,18 +290,22 @@ Future<void> showPairDeviceDialog(
                                         false)) {
                                       return;
                                     }
-                                    submit(() => controller.pair(
-                                          host: host.text,
-                                          port: int.parse(port.text),
-                                          otp: otp.text,
-                                          expectedDeviceId: peer?.deviceId,
-                                        ));
+                                    submit(
+                                      () => controller.pair(
+                                        host: host.text,
+                                        port: int.parse(port.text),
+                                        otp: otp.text,
+                                        expectedDeviceId: peer?.deviceId,
+                                      ),
+                                    );
                                   },
                             icon: busy
                                 ? const SizedBox(
                                     width: 16,
                                     height: 16,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
                                   )
                                 : const Icon(Icons.link),
                             label: const Text('Pair'),
@@ -323,7 +333,9 @@ Future<void> showPairDeviceDialog(
                     TextButton.icon(
                       onPressed: busy
                           ? null
-                          : () => submit(() => controller.pairFromLink(link.text)),
+                          : () => submit(
+                              () => controller.pairFromLink(link.text),
+                            ),
                       icon: const Icon(Icons.arrow_forward),
                       label: const Text('Pair from link'),
                     ),
@@ -331,7 +343,9 @@ Future<void> showPairDeviceDialog(
                       const SizedBox(height: 8),
                       Text(
                         error!,
-                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
                       ),
                     ],
                   ],
@@ -372,10 +386,8 @@ Future<void> showSasDialog(BuildContext context, PairResult result) async {
             const SizedBox(height: 18),
             SelectableText(
               result.sas,
-              style: Theme.of(context).textTheme.displayMedium?.copyWith(
-                    letterSpacing: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
+              style: Theme.of(context).textTheme.displayMedium
+                  ?.copyWith(letterSpacing: 12, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 12),
             Text(
@@ -483,7 +495,10 @@ Future<void> showManualAddDialog(BuildContext context) async {
                   },
             child: busy
                 ? const SizedBox(
-                    width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
                 : const Text('Add'),
           ),
         ],
@@ -495,6 +510,8 @@ Future<void> showManualAddDialog(BuildContext context) async {
 String _describe(Object error) {
   if (error is ApiException) return error.message;
   if (error is FormatException) return error.message;
-  if (error is SocketException) return 'Could not reach that device: ${error.message}';
+  if (error is SocketException) {
+    return 'Could not reach that device: ${error.message}';
+  }
   return error.toString();
 }

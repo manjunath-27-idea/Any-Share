@@ -5,7 +5,9 @@
 /// shell over [PeerShare].
 library peershare_core;
 
+export 'src/commands.dart';
 export 'src/discovery.dart';
+export 'src/file_safety.dart';
 export 'src/identity.dart';
 export 'src/mdns.dart';
 export 'src/models.dart';

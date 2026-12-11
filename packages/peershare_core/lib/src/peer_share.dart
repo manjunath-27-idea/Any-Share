@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'commands.dart';
 import 'discovery.dart';
 import 'identity.dart';
 import 'models.dart';
@@ -40,7 +41,7 @@ class PeerShare implements ApiHost, TransferHost {
     int? port,
     int discoveryPort = 53318,
     List<DiscoverySeed> seeds = const [],
-    bool discoveryEnabled = true,
+    bool? discoveryEnabled,
     bool enableMdns = true,
     bool autoPortFallback = true,
     int chunkSize = 1024 * 1024,
@@ -48,9 +49,15 @@ class PeerShare implements ApiHost, TransferHost {
   }) async {
     final store = await Store.open(storageDir);
     if (port != null) store.settings.port = port;
-    if (alias != null && alias.trim().isNotEmpty) store.settings.alias = alias.trim();
-    final identity = await Identity.loadOrCreate(storageDir, alias: store.settings.alias);
-    final resolvedDownloads = downloadsDir ?? store.settings.downloadsDir ?? '$storageDir${Platform.pathSeparator}Downloads';
+    if (alias != null && alias.trim().isNotEmpty)
+      store.settings.alias = alias.trim();
+    if (discoveryEnabled != null)
+      store.settings.discoveryEnabled = discoveryEnabled;
+    final identity =
+        await Identity.loadOrCreate(storageDir, alias: store.settings.alias);
+    final resolvedDownloads = downloadsDir ??
+        store.settings.downloadsDir ??
+        '$storageDir${Platform.pathSeparator}Downloads';
     await Directory(resolvedDownloads).create(recursive: true);
     final client = PinnedHttpsClient(identity: identity);
     late final PeerShare peerShare;
@@ -67,7 +74,7 @@ class PeerShare implements ApiHost, TransferHost {
         store: store,
         port: store.settings.port,
         discoveryPort: discoveryPort,
-        enabled: discoveryEnabled && store.settings.discoveryEnabled,
+        enabled: store.settings.discoveryEnabled,
         stealthAlias: store.settings.stealthAlias,
         seeds: seeds,
         onPeer: (peer) => peerShare._handlePeerSeen(peer),
@@ -106,10 +113,14 @@ class PeerShare implements ApiHost, TransferHost {
   final Map<String, int> _lastKnownPort = {};
   final Map<String, String> _lastKnownHost = {};
   final Set<String> _delivering = {};
+  final Set<String> _executingCommands = {};
+  final Map<String, int> _lastCommandAt = {};
   final Map<String, int> _lastSync = {};
+  final Map<String, int> _lastReachable = {};
   Hlc? _lastHlc;
   Timer? _retryTimer;
   bool _running = false;
+  bool _retrying = false;
   String _discoveryStatus = 'starting';
 
   final _messages = StreamController<Message>.broadcast();
@@ -138,22 +149,27 @@ class PeerShare implements ApiHost, TransferHost {
 
   Future<void> start() async {
     if (_running) return;
-    for (final message in store.contacts.expand((c) => store.messagesFor(c.deviceId))) {
+    for (final message
+        in store.contacts.expand((c) => store.messagesFor(c.deviceId))) {
       final hlc = Hlc.tryParse(message.hlc);
-      if (hlc != null && (_lastHlc == null || hlc.compareTo(_lastHlc!) > 0)) _lastHlc = hlc;
+      if (hlc != null && (_lastHlc == null || hlc.compareTo(_lastHlc!) > 0))
+        _lastHlc = hlc;
     }
-    await server.start(port: store.settings.port, autoPortFallback: autoPortFallback);
+    await server.start(
+        port: store.settings.port, autoPortFallback: autoPortFallback);
     store.settings.port = server.port;
     discovery.port = server.port;
     await store.saveSettings();
     await transfers.initialize();
     await discovery.start();
-    if (mdnsEnabled) {
-      _mdns = MdnsAdvertiser(identity: identity, port: server.port, alias: alias);
+    if (mdnsEnabled && discovery.enabled) {
+      _mdns =
+          MdnsAdvertiser(identity: identity, port: server.port, alias: alias);
       unawaited(_mdns!.start());
     }
     _running = true;
-    _retryTimer = Timer.periodic(const Duration(seconds: 8), (_) => _retryPending());
+    _retryTimer =
+        Timer.periodic(const Duration(seconds: 8), (_) => _retryPending());
     unawaited(transfers.resumeOutgoing());
   }
 
@@ -196,7 +212,13 @@ class PeerShare implements ApiHost, TransferHost {
 
   bool isOnline(String deviceId) {
     final now = DateTime.now().millisecondsSinceEpoch;
-    return _peers.values.any((p) => p.deviceId == deviceId && now - p.lastSeen < 12000);
+    if (now - (_lastReachable[deviceId] ?? 0) < 15000) return true;
+    return _peers.values
+        .any((p) => p.deviceId == deviceId && now - p.lastSeen < 12000);
+  }
+
+  void _touch(String deviceId) {
+    _lastReachable[deviceId] = DateTime.now().millisecondsSinceEpoch;
   }
 
   Future<Endpoint?> resolveEndpoint(String peerId) async {
@@ -213,6 +235,7 @@ class PeerShare implements ApiHost, TransferHost {
   }
 
   Future<void> _onPeerOnline(String peerId) async {
+    _touch(peerId);
     await _flushQueued(peerId);
     final last = _lastSync[peerId] ?? 0;
     if (DateTime.now().millisecondsSinceEpoch - last < 5000) return;
@@ -223,12 +246,29 @@ class PeerShare implements ApiHost, TransferHost {
   /// Forces an immediate outbox flush; used after manual reconnect and by tests.
   Future<void> retryNow() => _retryPending();
 
+  /// Retries queued work against cached endpoints.
+  ///
+  /// Discovery is opt-in, so the app cannot rely on a fresh beacon to learn
+  /// that a peer is reachable. Every trusted contact is probed at the last
+  /// known address; failures are silent and retried on the next tick. This is
+  /// what makes returning sessions work after an app restart without scanning
+  /// the LAN.
   Future<void> _retryPending() async {
-    if (!_running) return;
-    for (final contact in store.contacts.where((c) => c.trusted && !c.blocked)) {
-      if (isOnline(contact.deviceId)) {
+    if (!_running || _retrying) return;
+    _retrying = true;
+    try {
+      for (final contact
+          in store.contacts.where((c) => c.trusted && !c.blocked)) {
+        final endpoint = await resolveEndpoint(contact.deviceId);
+        if (endpoint == null) continue;
         await _flushQueued(contact.deviceId);
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (now - (_lastSync[contact.deviceId] ?? 0) < 15000) continue;
+        _lastSync[contact.deviceId] = now;
+        await _syncFrom(contact.deviceId);
       }
+    } finally {
+      _retrying = false;
     }
   }
 
@@ -241,11 +281,11 @@ class PeerShare implements ApiHost, TransferHost {
       expectedDeviceId: null,
       timeout: const Duration(seconds: 6),
     );
-    if (!response.isOk) throw ApiException('Peer did not answer', statusCode: response.statusCode);
-    final json = response.json;
+    if (!response.isOk)
+      throw ApiException('Peer did not answer',
+          statusCode: response.statusCode);
     final observed = response.deviceId;
-    final claimed = json['deviceId'] as String? ?? '';
-    if (observed.isEmpty || !constantTimeEqualsString(observed, claimed)) {
+    if (observed.isEmpty) {
       throw ApiException('Peer identity could not be verified');
     }
     final contact = store.contact(observed);
@@ -256,11 +296,12 @@ class PeerShare implements ApiHost, TransferHost {
       await store.saveContact(contact);
       _lastKnownHost[observed] = host;
       _lastKnownPort[observed] = port;
+      _touch(observed);
     }
     discovery.rememberManual(
       host: host,
       port: port,
-      alias: (json['alias'] as String?) ?? contact?.alias ?? 'PeerShare device',
+      alias: contact?.alias ?? 'Device ${shortId(observed)}',
       deviceId: observed,
       trusted: contact != null && contact.trusted,
     );
@@ -282,16 +323,18 @@ class PeerShare implements ApiHost, TransferHost {
       expectedDeviceId: null,
       timeout: const Duration(seconds: 8),
     );
-    if (!hello.isOk) throw ApiException('Peer did not answer', statusCode: hello.statusCode);
+    if (!hello.isOk)
+      throw ApiException('Peer did not answer', statusCode: hello.statusCode);
+    // /hello deliberately carries no identity. The pinned DeviceID comes from
+    // the certificate SPKI observed on this TLS connection.
     final observed = hello.deviceId;
-    final claimed = hello.json['deviceId'] as String? ?? '';
-    if (observed.isEmpty || !constantTimeEqualsString(observed, claimed)) {
+    if (observed.isEmpty) {
       throw ApiException('Peer identity could not be verified');
     }
-    if (expectedDeviceId != null && !constantTimeEqualsString(expectedDeviceId, observed)) {
+    if (expectedDeviceId != null &&
+        !constantTimeEqualsString(expectedDeviceId, observed)) {
       throw ApiException('This device is not the peer you selected');
     }
-    final peerAlias = (hello.json['alias'] as String?) ?? 'PeerShare device';
 
     final response = await client.request(
       host: host,
@@ -304,13 +347,15 @@ class PeerShare implements ApiHost, TransferHost {
         'deviceId': identity.deviceId,
         'alias': alias,
         'publicKey': identity.publicKeyPem,
+        'port': this.port,
       })),
       extraHeaders: {'content-type': 'application/json'},
       timeout: const Duration(seconds: 10),
     );
     if (!response.isOk) {
       final error = response.json['error'] as String? ?? 'pairing_failed';
-      throw ApiException(_pairingErrorText(error), statusCode: response.statusCode);
+      throw ApiException(_pairingErrorText(error),
+          statusCode: response.statusCode);
     }
     final json = response.json;
     final peerId = response.deviceId.isEmpty ? observed : response.deviceId;
@@ -330,6 +375,7 @@ class PeerShare implements ApiHost, TransferHost {
     if (!constantTimeEqualsString(serverSas, expectedSas)) {
       throw ApiException('Short authentication code mismatch');
     }
+    final peerAlias = (json['alias'] as String?) ?? 'PeerShare device';
 
     final existing = store.contact(peerId);
     final contact = existing ??
@@ -349,6 +395,7 @@ class PeerShare implements ApiHost, TransferHost {
     await store.saveContact(contact);
     _lastKnownHost[peerId] = host;
     _lastKnownPort[peerId] = port;
+    _touch(peerId);
     discovery.rememberManual(
       host: host,
       port: port,
@@ -356,12 +403,16 @@ class PeerShare implements ApiHost, TransferHost {
       deviceId: peerId,
       trusted: true,
     );
-    return PairResult(contact: contact, sas: expectedSas, alreadyTrusted: existing?.trusted ?? false);
+    return PairResult(
+        contact: contact,
+        sas: expectedSas,
+        alreadyTrusted: existing?.trusted ?? false);
   }
 
   @override
   void onPeerPaired(Contact contact, String sas) {
     contact.lastSeen = DateTime.now().millisecondsSinceEpoch;
+    _touch(contact.deviceId);
     if (!_pairedEvents.isClosed) {
       _pairedEvents.add(PairResult(contact: contact, sas: sas));
     }
@@ -370,9 +421,12 @@ class PeerShare implements ApiHost, TransferHost {
   String _pairingErrorText(String error) => switch (error) {
         'locked' => 'Too many wrong codes. Pairing is temporarily locked.',
         'invalid_otp' => 'That pairing code is not correct.',
-        'expired' => 'That pairing code expired. Ask the other device for a new one.',
+        'expired' =>
+          'That pairing code expired. Ask the other device for a new one.',
         'rate_limited' => 'Too many pairing attempts. Wait a minute and retry.',
-        'key_mismatch' || 'invalid_key' => 'The peer sent an invalid identity key.',
+        'key_mismatch' ||
+        'invalid_key' =>
+          'The peer sent an invalid identity key.',
         'self_pair' => 'A device cannot pair with itself.',
         _ => 'Pairing failed: $error',
       };
@@ -382,7 +436,59 @@ class PeerShare implements ApiHost, TransferHost {
     _peers.remove(deviceId);
     _lastKnownHost.remove(deviceId);
     _lastKnownPort.remove(deviceId);
+    _lastCommandAt.remove(deviceId);
+    try {
+      await Directory('${store.root}${Platform.pathSeparator}commands'
+              '${Platform.pathSeparator}$deviceId')
+          .delete(recursive: true);
+    } catch (_) {}
     if (deleteHistory) await store.deleteMessages(deviceId);
+  }
+
+  // ----------------------------------------------------- command permissions
+
+  /// Whether this device currently lets [deviceId] run sandboxed commands.
+  bool commandsEnabledFor(String deviceId) =>
+      store.contact(deviceId)?.commandsEnabled ?? false;
+
+  /// Turns per-chat command execution on or off.
+  ///
+  /// Enabling always requires [acknowledgeRisk] so a stray tap, a restored
+  /// backup, a plugin or a remote request can never switch it on silently.
+  /// Enabling also clears a previous isolation flag; that is the deliberate
+  /// "I reviewed the violation and want to try again" action.
+  Future<void> setCommandsEnabled(
+    String deviceId,
+    bool enabled, {
+    bool acknowledgeRisk = false,
+  }) async {
+    final contact = store.contact(deviceId);
+    if (contact == null) throw ApiException('Unknown contact');
+    if (!contact.trusted || contact.blocked) {
+      throw ApiException('Only a trusted, unblocked contact can run commands');
+    }
+    if (enabled && !acknowledgeRisk) {
+      throw ApiException('Command execution needs explicit confirmation');
+    }
+    contact.commandsEnabled = enabled;
+    contact.commandsEnabledAt =
+        enabled ? DateTime.now().millisecondsSinceEpoch : null;
+    if (enabled) {
+      contact.commandsIsolated = false;
+      contact.commandsIsolationReason = null;
+    }
+    await store.saveContact(contact);
+  }
+
+  /// Emergency stop: revokes command permission for every chat at once.
+  Future<void> disableAllCommands() async {
+    for (final contact in store.contacts) {
+      if (!contact.commandsEnabled && !contact.commandsIsolated) continue;
+      contact.commandsEnabled = false;
+      contact.commandsEnabledAt = null;
+      await store.saveContact(contact);
+    }
+    _lastCommandAt.clear();
   }
 
   Future<void> setContactAlias(String deviceId, String alias) async {
@@ -401,7 +507,8 @@ class PeerShare implements ApiHost, TransferHost {
 
   Future<String> buildQrPayload() async {
     final host = await primaryLocalAddress();
-    return buildPairingUri(host: host, port: port, otp: pairingCode.code, alias: alias);
+    return buildPairingUri(
+        host: host, port: port, otp: pairingCode.code, alias: alias);
   }
 
   Future<String> primaryLocalAddress() async =>
@@ -429,10 +536,13 @@ class PeerShare implements ApiHost, TransferHost {
     return message;
   }
 
-  Future<TransferJob> sendFiles(String peerId, List<String> paths, {MessageKind kind = MessageKind.file}) async {
+  Future<TransferJob> sendFiles(String peerId, List<String> paths,
+      {MessageKind kind = MessageKind.file}) async {
     final endpoint = await resolveEndpoint(peerId);
-    if (endpoint == null) throw ApiException('Peer is offline; no known address');
-    final job = await transfers.sendFiles(peerId: peerId, paths: paths, endpoint: endpoint);
+    if (endpoint == null)
+      throw ApiException('Peer is offline; no known address');
+    final job = await transfers.sendFiles(
+        peerId: peerId, paths: paths, endpoint: endpoint);
     final message = Message(
       id: randomHex(12),
       peerId: peerId,
@@ -484,6 +594,7 @@ class PeerShare implements ApiHost, TransferHost {
         signForDeviceId: identity.deviceId,
       );
       if (response.isOk) {
+        _touch(message.peerId);
         message.status = MessageStatus.sent;
         await store.updateMessage(message);
         if (!_messages.isClosed) _messages.add(message);
@@ -496,8 +607,9 @@ class PeerShare implements ApiHost, TransferHost {
   }
 
   Future<void> _flushQueued(String peerId) async {
-    final queued = store.messagesFor(peerId).where(
-        (m) => m.isOutgoing && (m.status == MessageStatus.queued || m.status == MessageStatus.failed));
+    final queued = store.messagesFor(peerId).where((m) =>
+        m.isOutgoing &&
+        (m.status == MessageStatus.queued || m.status == MessageStatus.failed));
     for (final message in queued.toList()) {
       await _deliver(message);
     }
@@ -516,6 +628,7 @@ class PeerShare implements ApiHost, TransferHost {
         signForDeviceId: identity.deviceId,
       );
       if (!response.isOk) return;
+      _touch(peerId);
       final list = response.json['messages'] as List<dynamic>? ?? const [];
       String? newest;
       for (final raw in list) {
@@ -526,13 +639,16 @@ class PeerShare implements ApiHost, TransferHost {
           direction: rawMessage.isOutgoing
               ? TransferDirection.incoming
               : TransferDirection.outgoing,
-          status: rawMessage.isOutgoing ? MessageStatus.delivered : MessageStatus.sent,
+          status: rawMessage.isOutgoing
+              ? MessageStatus.delivered
+              : MessageStatus.sent,
         );
         if (store.messageById(message.id) != null) continue;
         await store.addMessage(message);
         if (!_messages.isClosed) _messages.add(message);
         final hlc = Hlc.tryParse(message.hlc);
-        if (hlc != null && (newest == null || hlc.compareTo(Hlc.parse(newest)) > 0)) {
+        if (hlc != null &&
+            (newest == null || hlc.compareTo(Hlc.parse(newest)) > 0)) {
           newest = message.hlc;
         }
       }
@@ -543,17 +659,97 @@ class PeerShare implements ApiHost, TransferHost {
   @override
   Future<void> onIncomingMessage(Message message) async {
     if (store.messageById(message.id) != null) return;
+    _touch(message.peerId);
     final incoming = message.copyWith(
       direction: TransferDirection.incoming,
       status: MessageStatus.delivered,
     );
     await store.addMessage(incoming);
     if (!_messages.isClosed) _messages.add(incoming);
+    await _maybeHandleCommand(incoming);
+  }
+
+  /// Executes `/run <command>` messages only when this chat has explicitly
+  /// opted in. The command runs in a per-chat sandbox; a policy violation
+  /// disables commands for the chat and requires human re-enable.
+  Future<void> _maybeHandleCommand(Message message) async {
+    final text = message.text.trim();
+    if (!text.startsWith('/run ')) return;
+    final contact = store.contact(message.peerId);
+    if (contact == null || !contact.trusted || contact.blocked) return;
+    final command = text.substring('/run '.length).trim();
+    if (contact.commandsIsolated) {
+      await _replyToCommand(
+        message.peerId,
+        'Commands are blocked in this chat after a sandbox violation. '
+        'Re-enable them deliberately on the executing device.',
+      );
+      return;
+    }
+    if (!contact.commandsEnabled) {
+      await _replyToCommand(
+        message.peerId,
+        'Command execution is OFF for this chat. It must be enabled on the '
+        'device that would run the command.',
+      );
+      return;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - (_lastCommandAt[message.peerId] ?? 0) < 1500) {
+      await _replyToCommand(message.peerId, 'Rate limited: wait a moment.');
+      return;
+    }
+    _lastCommandAt[message.peerId] = now;
+    if (command.isEmpty) {
+      await _replyToCommand(message.peerId, 'Usage: /run <command>');
+      return;
+    }
+    if (!_executingCommands.add(message.id)) return;
+    try {
+      final sandbox = CommandSandbox(
+        root: '${store.root}${Platform.pathSeparator}commands'
+            '${Platform.pathSeparator}${message.peerId}',
+        alias: alias,
+      );
+      final result = await sandbox.execute(command);
+      await _replyToCommand(
+          message.peerId, _formatCommandResult(command, result));
+    } on CommandViolation catch (violation) {
+      contact
+        ..commandsEnabled = false
+        ..commandsEnabledAt = null
+        ..commandsIsolated = true
+        ..commandsIsolationReason = violation.reason;
+      await store.saveContact(contact);
+      await _replyToCommand(
+        message.peerId,
+        'Command blocked and this chat isolated: ${violation.reason}. '
+        'The device owner must review and re-enable command execution.',
+      );
+    } catch (error) {
+      await _replyToCommand(message.peerId, 'Command failed: $error');
+    } finally {
+      _executingCommands.remove(message.id);
+    }
+  }
+
+  String _formatCommandResult(String command, CommandResult result) {
+    final body = result.output.trim();
+    return 'Command: /run $command\n'
+        'Exit: ${result.exitCode}\n'
+        '${body.isEmpty ? '(no output)' : body}';
+  }
+
+  Future<void> _replyToCommand(String peerId, String text) async {
+    try {
+      await sendText(peerId, text);
+    } catch (_) {}
   }
 
   @override
   Future<List<Message>> messagesSince(String peerId, String? sinceHlc) async {
-    final since = (sinceHlc == null || sinceHlc.isEmpty) ? null : Hlc.tryParse(sinceHlc);
+    final since =
+        (sinceHlc == null || sinceHlc.isEmpty) ? null : Hlc.tryParse(sinceHlc);
     final list = store
         .messagesFor(peerId)
         .where((m) => since == null || Hlc.parse(m.hlc).compareTo(since) > 0)
@@ -564,17 +760,19 @@ class PeerShare implements ApiHost, TransferHost {
   // --------------------------------------------------------------- transfers
 
   @override
-  Future<Map<String, dynamic>> prepareIncoming(String peerId, Map<String, dynamic> body) =>
+  Future<Map<String, dynamic>> prepareIncoming(
+          String peerId, Map<String, dynamic> body) =>
       transfers.prepareIncoming(peerId, body);
 
   @override
-  Future<Map<String, dynamic>> receiveChunk(
-          String peerId, String transferId, String fileId, int offset, Uint8List data,
-          {int chunkCount = 1}) =>
-      transfers.receiveChunk(peerId, transferId, fileId, offset, data, chunkCount: chunkCount);
+  Future<Map<String, dynamic>> receiveChunk(String peerId, String transferId,
+          String fileId, int offset, Uint8List data, {int chunkCount = 1}) =>
+      transfers.receiveChunk(peerId, transferId, fileId, offset, data,
+          chunkCount: chunkCount);
 
   @override
-  Future<Map<String, dynamic>> completeIncoming(String peerId, String transferId, String fileId) =>
+  Future<Map<String, dynamic>> completeIncoming(
+          String peerId, String transferId, String fileId) =>
       transfers.completeIncoming(peerId, transferId, fileId);
 
   @override
@@ -618,6 +816,22 @@ class PeerShare implements ApiHost, TransferHost {
   Future<void> setDiscoveryEnabled(bool enabled) async {
     store.settings.discoveryEnabled = enabled;
     discovery.enabled = enabled;
+    if (!_running) {
+      await store.saveSettings();
+      return;
+    }
+    await discovery.setEnabled(enabled);
+    if (enabled) {
+      if (mdnsEnabled && _mdns == null) {
+        _mdns = MdnsAdvertiser(identity: identity, port: port, alias: alias);
+        unawaited(_mdns!.start());
+      }
+    } else {
+      final mdns = _mdns;
+      _mdns = null;
+      await mdns?.stop();
+    }
+    _discoveryStatus = discovery.status;
     await store.saveSettings();
   }
 
@@ -636,7 +850,8 @@ class PeerShare implements ApiHost, TransferHost {
 
 Future<String?> primaryIPv4Address() async {
   try {
-    for (final interfaces in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
+    for (final interfaces
+        in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
       for (final address in interfaces.addresses) {
         if (address.isLoopback) continue;
         if (address.address.startsWith('169.254.')) continue;

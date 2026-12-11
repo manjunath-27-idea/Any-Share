@@ -63,9 +63,8 @@ class _ChatScreenState extends State<ChatScreen> {
       _scrollToBottom();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not send: $error')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not send: $error')));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -78,9 +77,28 @@ class _ChatScreenState extends State<ChatScreen> {
           XTypeGroup(
             label: 'Files',
             extensions: [
-              'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'txt', 'md',
-              'zip', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'mp3',
-              'mp4', 'mov', 'mkv', 'apk', 'json', 'csv',
+              'png',
+              'jpg',
+              'jpeg',
+              'gif',
+              'webp',
+              'pdf',
+              'txt',
+              'md',
+              'zip',
+              'doc',
+              'docx',
+              'xls',
+              'xlsx',
+              'ppt',
+              'pptx',
+              'mp3',
+              'mp4',
+              'mov',
+              'mkv',
+              'apk',
+              'json',
+              'csv',
             ],
           ),
         ],
@@ -91,9 +109,8 @@ class _ChatScreenState extends State<ChatScreen> {
       _scrollToBottom();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Attachment failed: $error')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Attachment failed: $error')));
     }
   }
 
@@ -112,7 +129,9 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             CircleAvatar(
               radius: 17,
-              child: Text(alias.isEmpty ? '?' : alias.characters.first.toUpperCase()),
+              child: Text(
+                alias.isEmpty ? '?' : alias.characters.first.toUpperCase(),
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -124,8 +143,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     online
                         ? 'Online · pinned TLS'
                         : contact == null
-                            ? 'Unknown device'
-                            : 'Offline · messages will queue',
+                        ? 'Unknown device'
+                        : 'Offline · messages will queue',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -141,12 +160,30 @@ class _ChatScreenState extends State<ChatScreen> {
               icon: const Icon(Icons.verified_user_outlined),
             ),
           IconButton(
+            tooltip: contact?.commandsEnabled == true
+                ? 'Command execution is ON for this chat'
+                : 'Command execution settings',
+            onPressed: contact == null
+                ? null
+                : () => _configureCommands(context, controller, contact),
+            color: contact?.commandsIsolated == true
+                ? Theme.of(context).colorScheme.error
+                : contact?.commandsEnabled == true
+                ? Theme.of(context).colorScheme.primary
+                : null,
+            icon: Icon(
+              contact?.commandsIsolated == true
+                  ? Icons.gpp_bad_outlined
+                  : Icons.terminal,
+            ),
+          ),
+          IconButton(
             tooltip: 'Copy device id',
             onPressed: () {
               Clipboard.setData(ClipboardData(text: widget.peerId));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Device id copied')),
-              );
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(const SnackBar(content: Text('Device id copied')));
             },
             icon: const Icon(Icons.fingerprint),
           ),
@@ -154,6 +191,13 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       body: Column(
         children: [
+          if (contact != null &&
+              (contact.commandsEnabled || contact.commandsIsolated))
+            _CommandBanner(
+              contact: contact,
+              onConfigure: () =>
+                  _configureCommands(context, controller, contact),
+            ),
           Expanded(
             child: messages.isEmpty
                 ? _EmptyChat(alias: alias)
@@ -164,13 +208,18 @@ class _ChatScreenState extends State<ChatScreen> {
                     itemBuilder: (context, index) {
                       final message = messages[index];
                       final previous = index == 0 ? null : messages[index - 1];
-                      final showDay = previous == null ||
+                      final showDay =
+                          previous == null ||
                           !_sameDay(previous.createdAt, message.createdAt);
                       return Column(
                         children: [
-                          if (showDay) _DayDivider(milliseconds: message.createdAt),
+                          if (showDay)
+                            _DayDivider(milliseconds: message.createdAt),
                           _MessageBubble(
                             message: message,
+                            quarantined: controller
+                                .transferFileFor(message.attachment)
+                                ?.quarantined,
                             onOpenPath: (path) => _showPath(context, path),
                           ),
                         ],
@@ -182,6 +231,7 @@ class _ChatScreenState extends State<ChatScreen> {
             controller: _text,
             focusNode: _focus,
             sending: _sending,
+            commandsEnabled: contact?.commandsEnabled ?? false,
             onSend: () => _send(controller),
             onAttach: () => _attach(controller),
           ),
@@ -190,8 +240,121 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Future<void> _configureCommands(
+    BuildContext context,
+    AppController controller,
+    Contact contact,
+  ) async {
+    final enabled = contact.commandsEnabled;
+    var acknowledged = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (dialog, setDialogState) => AlertDialog(
+          title: Text(
+            enabled
+                ? 'Turn off command execution?'
+                : 'Let ${contact.alias} run commands here?',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (contact.commandsIsolated) ...[
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Theme.of(dialog).colorScheme.errorContainer,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'Commands were isolated after a policy violation: '
+                      '${contact.commandsIsolationReason ?? 'unknown reason'}. '
+                      'They stay blocked until you re-enable them here.',
+                      style: TextStyle(
+                        color: Theme.of(dialog).colorScheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (enabled)
+                  const Text(
+                    'The other device will no longer be able to run commands '
+                    'in this chat. Normal messages and file transfer continue '
+                    'to work.',
+                  )
+                else ...[
+                  Text(
+                    'This lets ${contact.alias} send /run commands that execute '
+                    'inside a private per-chat sandbox on THIS device. It is '
+                    'off by default and is not enabled by pairing.',
+                  ),
+                  const SizedBox(height: 10),
+                  const Text('• No shell and no OS processes are started.'),
+                  const Text(
+                    '• Fixed allow-list: ls, cat, mkdir, rm, sha256, '
+                    'echo, date, pwd, whoami, help.',
+                  ),
+                  const Text(
+                    '• Absolute paths, .. traversal, symlink escapes, '
+                    'shell syntax and executables are refused.',
+                  ),
+                  const Text(
+                    '• Any violation immediately disables commands '
+                    'and isolates the chat until you review it.',
+                  ),
+                  const SizedBox(height: 12),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: acknowledged,
+                    onChanged: (value) =>
+                        setDialogState(() => acknowledged = value ?? false),
+                    title: const Text(
+                      'I understand this gives this contact a way to run '
+                      'allow-listed commands on this device.',
+                    ),
+                    controlAffinity: ListTileControlAffinity.leading,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: enabled || acknowledged
+                  ? () => Navigator.of(dialog).pop(true)
+                  : null,
+              style: enabled
+                  ? null
+                  : FilledButton.styleFrom(
+                      backgroundColor: Theme.of(dialog).colorScheme.error,
+                      foregroundColor: Theme.of(dialog).colorScheme.onError,
+                    ),
+              child: Text(enabled ? 'Disable' : 'Enable for this chat'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+    await controller.setCommandsEnabled(
+      contact.deviceId,
+      !enabled,
+      acknowledgeRisk: !enabled,
+    );
+  }
+
   Future<void> _verify(
-      BuildContext context, AppController controller, Contact contact) async {
+    BuildContext context,
+    AppController controller,
+    Contact contact,
+  ) async {
     final sas = pairingSas(controller.deviceId, contact.deviceId);
     await showDialog<void>(
       context: context,
@@ -204,10 +367,8 @@ class _ChatScreenState extends State<ChatScreen> {
             const SizedBox(height: 16),
             SelectableText(
               sas,
-              style: Theme.of(dialog).textTheme.displaySmall?.copyWith(
-                    letterSpacing: 8,
-                    fontWeight: FontWeight.w700,
-                  ),
+              style: Theme.of(dialog).textTheme.displaySmall
+                  ?.copyWith(letterSpacing: 8, fontWeight: FontWeight.w700),
             ),
           ],
         ),
@@ -228,7 +389,8 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  String get alias => AppScope.read(context).contact(widget.peerId)?.alias ?? 'Device';
+  String get alias =>
+      AppScope.read(context).contact(widget.peerId)?.alias ?? 'Device';
 
   static bool _sameDay(int a, int b) {
     final first = DateTime.fromMillisecondsSinceEpoch(a);
@@ -260,6 +422,7 @@ class _Composer extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.sending,
+    required this.commandsEnabled,
     required this.onSend,
     required this.onAttach,
   });
@@ -267,6 +430,7 @@ class _Composer extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool sending;
+  final bool commandsEnabled;
   final VoidCallback onSend;
   final VoidCallback onAttach;
 
@@ -280,7 +444,9 @@ class _Composer extends StatelessWidget {
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surface,
           border: Border(
-            top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+            top: BorderSide(
+              color: scheme.outlineVariant.withValues(alpha: 0.5),
+            ),
           ),
         ),
         child: Row(
@@ -300,11 +466,17 @@ class _Composer extends StatelessWidget {
                 textCapitalization: TextCapitalization.sentences,
                 keyboardType: TextInputType.multiline,
                 decoration: InputDecoration(
-                  hintText: 'Message, emoji or paste text…',
+                  hintText: commandsEnabled
+                      ? 'Message… or /run help for the safe command list'
+                      : 'Message, emoji or paste text…',
                   filled: true,
-                  fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  fillColor: scheme.surfaceContainerHighest.withValues(
+                    alpha: 0.6,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(22),
                     borderSide: BorderSide.none,
@@ -336,10 +508,63 @@ class _Composer extends StatelessWidget {
   }
 }
 
+class _CommandBanner extends StatelessWidget {
+  const _CommandBanner({required this.contact, required this.onConfigure});
+
+  final Contact contact;
+  final VoidCallback onConfigure;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isolated = contact.commandsIsolated;
+    final background = isolated
+        ? scheme.errorContainer
+        : scheme.primaryContainer;
+    final foreground = isolated
+        ? scheme.onErrorContainer
+        : scheme.onPrimaryContainer;
+    return Material(
+      color: background,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+        child: Row(
+          children: [
+            Icon(
+              isolated ? Icons.gpp_bad_outlined : Icons.terminal,
+              size: 20,
+              color: foreground,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                isolated
+                    ? 'Command execution is isolated: '
+                          '${contact.commandsIsolationReason ?? 'policy violation'}'
+                    : 'Command execution is ON for this chat. Sandboxed /run only.',
+                style: TextStyle(color: foreground, fontSize: 12.5),
+              ),
+            ),
+            TextButton(
+              onPressed: onConfigure,
+              child: Text(isolated ? 'Review' : 'Turn off'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({required this.message, required this.onOpenPath});
+  const _MessageBubble({
+    required this.message,
+    required this.quarantined,
+    required this.onOpenPath,
+  });
 
   final Message message;
+  final bool? quarantined;
   final ValueChanged<String> onOpenPath;
 
   @override
@@ -378,6 +603,7 @@ class _MessageBubble extends StatelessWidget {
               const SizedBox(height: 6),
               _AttachmentView(
                 attachment: message.attachment!,
+                quarantined: quarantined == true,
                 onOpenPath: onOpenPath,
               ),
             ],
@@ -428,22 +654,31 @@ class _StatusIcon extends StatelessWidget {
       case MessageStatus.delivered:
         return const Icon(Icons.done_all, size: 15, color: Colors.green);
       case MessageStatus.failed:
-        return Icon(Icons.error_outline,
-            size: 15, color: Theme.of(context).colorScheme.error);
+        return Icon(
+          Icons.error_outline,
+          size: 15,
+          color: Theme.of(context).colorScheme.error,
+        );
     }
   }
 }
 
 class _AttachmentView extends StatelessWidget {
-  const _AttachmentView({required this.attachment, required this.onOpenPath});
+  const _AttachmentView({
+    required this.attachment,
+    required this.quarantined,
+    required this.onOpenPath,
+  });
 
   final Attachment attachment;
+  final bool quarantined;
   final ValueChanged<String> onOpenPath;
 
   @override
   Widget build(BuildContext context) {
     final path = attachment.localPath;
-    final isImage = path != null && _imageName(attachment.fileName);
+    final isImage =
+        !quarantined && path != null && _imageName(attachment.fileName);
     if (isImage && File(path).existsSync()) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(12),
@@ -466,18 +701,30 @@ class _AttachmentView extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.insert_drive_file_outlined),
+            Icon(
+              quarantined
+                  ? Icons.gpp_bad_outlined
+                  : Icons.insert_drive_file_outlined,
+              color: quarantined ? Theme.of(context).colorScheme.error : null,
+            ),
             const SizedBox(width: 10),
             Flexible(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(attachment.fileName,
-                      maxLines: 2, overflow: TextOverflow.ellipsis),
                   Text(
-                    '${formatBytes(attachment.size)} · '
-                    '${path == null ? 'transferring…' : 'saved'}',
-                    style: theme.textTheme.bodySmall,
+                    attachment.fileName,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    quarantined
+                        ? '${formatBytes(attachment.size)} · quarantined, do not run'
+                        : '${formatBytes(attachment.size)} · '
+                              '${path == null ? 'transferring…' : 'saved'}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: quarantined ? theme.colorScheme.error : null,
+                    ),
                   ),
                 ],
               ),
@@ -522,9 +769,8 @@ class _DayDivider extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: Theme.of(context).colorScheme.outline,
-            ),
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(color: Theme.of(context).colorScheme.outline),
       ),
     );
   }
@@ -544,12 +790,17 @@ class _EmptyChat extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.lock_outline,
-                size: 48, color: theme.colorScheme.outline),
+            Icon(
+              Icons.lock_outline,
+              size: 48,
+              color: theme.colorScheme.outline,
+            ),
             const SizedBox(height: 16),
-            Text('End-to-end LAN chat with $alias',
-                style: theme.textTheme.titleMedium,
-                textAlign: TextAlign.center),
+            Text(
+              'End-to-end LAN chat with $alias',
+              style: theme.textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 8),
             Text(
               'Messages and files travel directly over pinned TLS and never '

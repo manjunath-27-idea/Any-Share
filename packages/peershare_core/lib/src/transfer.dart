@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 
 import 'identity.dart';
+import 'file_safety.dart';
 import 'models.dart';
 import 'store.dart';
 import 'transport.dart';
@@ -46,9 +47,11 @@ class TransferManager {
   Timer? _flushTimer;
   bool _initialized = false;
 
-  String get _incomingRoot => '${host.store.root}${Platform.pathSeparator}incoming';
+  String get _incomingRoot =>
+      '${host.store.root}${Platform.pathSeparator}incoming';
 
-  String _transferDir(String transferId) => '$_incomingRoot${Platform.pathSeparator}$transferId';
+  String _transferDir(String transferId) =>
+      '$_incomingRoot${Platform.pathSeparator}$transferId';
 
   String _chunksDir(String transferId, String fileId) =>
       '${_transferDir(transferId)}${Platform.pathSeparator}$fileId';
@@ -74,7 +77,8 @@ class TransferManager {
         await host.store.saveTransfer(job);
       }
     }
-    _flushTimer = Timer.periodic(const Duration(seconds: 1), (_) => _flushDirty());
+    _flushTimer =
+        Timer.periodic(const Duration(seconds: 1), (_) => _flushDirty());
   }
 
   Future<void> dispose() async {
@@ -104,10 +108,14 @@ class TransferManager {
 
   // ----------------------------------------------------------------- inbound
 
-  Future<Map<String, dynamic>> prepareIncoming(String peerId, Map<String, dynamic> body) async {
+  Future<Map<String, dynamic>> prepareIncoming(
+      String peerId, Map<String, dynamic> body) async {
     final transferId = body['transferId'] as String? ?? '';
     final files = body['files'];
-    if (!_validId(transferId) || files is! List || files.isEmpty || files.length > 1000) {
+    if (!_validId(transferId) ||
+        files is! List ||
+        files.isEmpty ||
+        files.length > 1000) {
       return {'error': 'invalid_prepare'};
     }
 
@@ -157,7 +165,8 @@ class TransferManager {
       existing = job;
       _received[transferId] = <String, Set<int>>{};
     } else {
-      if (files.length != existing.files.length) return {'error': 'transfer_conflict'};
+      if (files.length != existing.files.length)
+        return {'error': 'transfer_conflict'};
       for (var i = 0; i < files.length; i++) {
         final raw = files[i];
         if (raw is! Map) return {'error': 'invalid_file'};
@@ -170,11 +179,13 @@ class TransferManager {
       }
     }
 
-    final perFile = _received.putIfAbsent(transferId, () => <String, Set<int>>{});
+    final perFile =
+        _received.putIfAbsent(transferId, () => <String, Set<int>>{});
     final receivedRanges = <String, dynamic>{};
     final completed = <String, bool>{};
     for (final file in existing.files) {
-      await Directory(_chunksDir(transferId, file.fileId)).create(recursive: true);
+      await Directory(_chunksDir(transferId, file.fileId))
+          .create(recursive: true);
       final chunks = await _scanChunks(transferId, file.fileId);
       perFile[file.fileId] = chunks;
       file.receivedBytes = _bytesFromChunks(chunks, file.size, host.chunkSize);
@@ -182,7 +193,8 @@ class TransferManager {
         completed[file.fileId] = true;
         receivedRanges[file.fileId] = const [];
       } else {
-        receivedRanges[file.fileId] = rangesFromChunks(chunks, file.size, host.chunkSize);
+        receivedRanges[file.fileId] =
+            rangesFromChunks(chunks, file.size, host.chunkSize);
       }
     }
     existing.status = TransferStatus.transferring;
@@ -207,14 +219,17 @@ class TransferManager {
     int chunkCount = 1,
   }) async {
     final job = host.store.transfer(transferId);
-    if (job == null || job.peerId != peerId || job.direction != TransferDirection.incoming) {
+    if (job == null ||
+        job.peerId != peerId ||
+        job.direction != TransferDirection.incoming) {
       return {'error': 'unknown_transfer'};
     }
     if (job.status == TransferStatus.cancelled) return {'error': 'cancelled'};
     if (!_validId(fileId)) return {'error': 'invalid_file'};
     final file = job.files.where((f) => f.fileId == fileId).firstOrNull;
     if (file == null) return {'error': 'unknown_file'};
-    if (chunkCount < 1 || chunkCount > 64) return {'error': 'invalid_chunk_count'};
+    if (chunkCount < 1 || chunkCount > 64)
+      return {'error': 'invalid_chunk_count'};
     if (offset < 0 ||
         offset % host.chunkSize != 0 ||
         offset + data.length > file.size ||
@@ -242,7 +257,9 @@ class TransferManager {
       final length = min(host.chunkSize, file.size - index * host.chunkSize);
       final target = File(_chunkPath(transferId, fileId, index));
       final tmp = File('${target.path}.${randomHex(4)}.tmp');
-      await tmp.writeAsBytes(Uint8List.sublistView(data, cursor, cursor + length), flush: false);
+      await tmp.writeAsBytes(
+          Uint8List.sublistView(data, cursor, cursor + length),
+          flush: false);
       if (await target.exists()) {
         await target.delete();
       }
@@ -268,7 +285,8 @@ class TransferManager {
     String fileId,
   ) async {
     final job = host.store.transfer(transferId);
-    if (job == null || job.peerId != peerId) return {'error': 'unknown_transfer'};
+    if (job == null || job.peerId != peerId)
+      return {'error': 'unknown_transfer'};
     final file = job.files.where((f) => f.fileId == fileId).firstOrNull;
     if (file == null) return {'error': 'unknown_file'};
     if (file.status == TransferStatus.completed) {
@@ -280,7 +298,8 @@ class TransferManager {
     for (var index = 0; index < totalChunks; index++) {
       final chunk = File(_chunkPath(transferId, fileId, index));
       if (!await chunk.exists() ||
-          await chunk.length() != _chunkLength(index, file.size, host.chunkSize)) {
+          await chunk.length() !=
+              _chunkLength(index, file.size, host.chunkSize)) {
         return {'error': 'incomplete_file'};
       }
     }
@@ -323,7 +342,10 @@ class TransferManager {
       return {'error': 'checksum_mismatch', 'reset': true};
     }
 
-    final destination = await _uniqueDestination(file.relPath);
+    final unsafe = await riskyFileReason(part.path, name: file.name);
+    final destination = unsafe == null
+        ? await _uniqueDestination(file.relPath)
+        : await _quarantineDestination(transferId, file.name);
     await Directory(File(destination).parent.path).create(recursive: true);
     try {
       await part.rename(destination);
@@ -331,9 +353,12 @@ class TransferManager {
       await part.copy(destination);
       await part.delete();
     }
+    await restrictFilePermissions(destination);
     file.localPath = destination;
     file.status = TransferStatus.completed;
     file.receivedBytes = file.size;
+    file.quarantined = unsafe != null;
+    file.quarantineReason = unsafe;
     await host.store.saveTransfer(job);
 
     if (job.files.every((f) => f.status == TransferStatus.completed)) {
@@ -342,12 +367,17 @@ class TransferManager {
       host.onTransferComplete(job);
     }
     host.onTransferUpdate(job);
-    return {'ok': true, 'path': destination, 'sha256': digestSink.value.toString()};
+    return {
+      'ok': true,
+      'path': destination,
+      'sha256': digestSink.value.toString()
+    };
   }
 
   Map<String, dynamic> transferStatus(String peerId, String transferId) {
     final job = host.store.transfer(transferId);
-    if (job == null || job.peerId != peerId) return {'error': 'unknown_transfer'};
+    if (job == null || job.peerId != peerId)
+      return {'error': 'unknown_transfer'};
     final perFile = _received[transferId] ?? <String, Set<int>>{};
     return {
       'ok': true,
@@ -355,7 +385,8 @@ class TransferManager {
       'files': {
         for (final file in job.files)
           file.fileId: {
-            'received': rangesFromChunks(perFile[file.fileId] ?? <int>{}, file.size, host.chunkSize),
+            'received': rangesFromChunks(
+                perFile[file.fileId] ?? <int>{}, file.size, host.chunkSize),
             'status': file.status.name,
             'localPath': file.localPath,
           }
@@ -386,7 +417,8 @@ class TransferManager {
     final files = <TransferFile>[];
     for (final path in paths) {
       final file = File(path);
-      if (!await file.exists()) throw FileSystemException('File not found', path);
+      if (!await file.exists())
+        throw FileSystemException('File not found', path);
       final size = await file.length();
       final sha = await hashFile(path);
       files.add(TransferFile(
@@ -417,7 +449,8 @@ class TransferManager {
   Future<void> resumeOutgoing() async {
     for (final job in host.store.transfers) {
       if (job.direction != TransferDirection.outgoing) continue;
-      if (job.status == TransferStatus.completed || job.status == TransferStatus.cancelled) continue;
+      if (job.status == TransferStatus.completed ||
+          job.status == TransferStatus.cancelled) continue;
       final endpoint = await endpointResolver?.call(job.peerId);
       if (endpoint == null) continue;
       job.status = TransferStatus.queued;
@@ -438,7 +471,9 @@ class TransferManager {
         return;
       } catch (error) {
         job.error = error.toString();
-        if (attempt >= 6 || job.error!.contains('checksum_mismatch') || job.error!.contains('checksum')) {
+        if (attempt >= 6 ||
+            job.error!.contains('checksum_mismatch') ||
+            job.error!.contains('checksum')) {
           job.status = TransferStatus.failed;
           await host.store.saveTransfer(job);
           host.onTransferUpdate(job);
@@ -492,9 +527,12 @@ class TransferManager {
       host.onTransferUpdate(job);
       return;
     }
-    final serverChunkSize = (response['chunkSize'] as num?)?.toInt() ?? host.chunkSize;
-    final received = (response['received'] as Map<String, dynamic>? ?? const {});
-    final completed = (response['completed'] as Map<String, dynamic>? ?? const {});
+    final serverChunkSize =
+        (response['chunkSize'] as num?)?.toInt() ?? host.chunkSize;
+    final received =
+        (response['received'] as Map<String, dynamic>? ?? const {});
+    final completed =
+        (response['completed'] as Map<String, dynamic>? ?? const {});
 
     final tasks = <_ChunkTask>[];
     for (var index = 0; index < job.files.length; index++) {
@@ -566,7 +604,8 @@ class TransferManager {
             timeout: const Duration(seconds: 60),
           );
           if (!upload.isOk) {
-            throw ApiException('Chunk rejected at $offset: ${upload.json['error']}',
+            throw ApiException(
+                'Chunk rejected at $offset: ${upload.json['error']}',
                 statusCode: upload.statusCode);
           }
           file.receivedBytes = min(file.size, file.receivedBytes + length);
@@ -590,7 +629,8 @@ class TransferManager {
         timeout: const Duration(minutes: 5),
       );
       if (!complete.isOk || complete.json['error'] != null) {
-        throw ApiException('Receiver failed checksum: ${complete.json['error']}',
+        throw ApiException(
+            'Receiver failed checksum: ${complete.json['error']}',
             statusCode: complete.statusCode);
       }
       file.status = TransferStatus.completed;
@@ -634,10 +674,25 @@ class TransferManager {
   Future<String> _uniqueDestination(String relPath) async {
     final safe = sanitizeRelativePath(relPath);
     final base = host.downloadsDir;
-    final candidate = '$base${Platform.pathSeparator}${safe.replaceAll('/', Platform.pathSeparator)}';
+    final candidate =
+        '$base${Platform.pathSeparator}${safe.replaceAll('/', Platform.pathSeparator)}';
+    return _uniquePath(candidate);
+  }
+
+  Future<String> _quarantineDestination(String transferId, String name) async {
+    final base =
+        '${host.downloadsDir}${Platform.pathSeparator}.peershare-quarantine'
+        '${Platform.pathSeparator}$transferId';
+    return _uniquePath(
+        '$base${Platform.pathSeparator}${sanitizeFileName(name)}');
+  }
+
+  Future<String> _uniquePath(String candidate) async {
     if (!await File(candidate).exists()) return candidate;
     final dot = candidate.lastIndexOf('.');
-    final extent = dot > candidate.lastIndexOf(Platform.pathSeparator) ? candidate.substring(dot) : '';
+    final extent = dot > candidate.lastIndexOf(Platform.pathSeparator)
+        ? candidate.substring(dot)
+        : '';
     final stem = extent.isEmpty ? candidate : candidate.substring(0, dot);
     var counter = 1;
     while (await File('$stem ($counter)$extent').exists()) {
@@ -651,9 +706,11 @@ class TransferManager {
     return min(chunkSize, size - start);
   }
 
-  static bool _validId(String value) => RegExp(r'^[a-f0-9]{6,64}$').hasMatch(value);
+  static bool _validId(String value) =>
+      RegExp(r'^[a-f0-9]{6,64}$').hasMatch(value);
 
-  static bool _validSha(String value) => RegExp(r'^[a-f0-9]{64}$').hasMatch(value);
+  static bool _validSha(String value) =>
+      RegExp(r'^[a-f0-9]{64}$').hasMatch(value);
 
   static int _bytesFromChunks(Set<int> chunks, int size, int chunkSize) {
     var total = 0;

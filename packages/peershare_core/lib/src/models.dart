@@ -6,16 +6,24 @@ enum MessageStatus { queued, sending, sent, delivered, failed }
 
 enum TransferDirection { incoming, outgoing }
 
-enum TransferStatus { queued, preparing, transferring, paused, completed, failed, cancelled }
+enum TransferStatus {
+  queued,
+  preparing,
+  transferring,
+  paused,
+  completed,
+  failed,
+  cancelled
+}
 
-MessageKind messageKindFromString(String? value) =>
-    MessageKind.values.firstWhere((k) => k.name == value, orElse: () => MessageKind.text);
+MessageKind messageKindFromString(String? value) => MessageKind.values
+    .firstWhere((k) => k.name == value, orElse: () => MessageKind.text);
 
-MessageStatus messageStatusFromString(String? value) =>
-    MessageStatus.values.firstWhere((s) => s.name == value, orElse: () => MessageStatus.queued);
+MessageStatus messageStatusFromString(String? value) => MessageStatus.values
+    .firstWhere((s) => s.name == value, orElse: () => MessageStatus.queued);
 
-TransferStatus transferStatusFromString(String? value) =>
-    TransferStatus.values.firstWhere((s) => s.name == value, orElse: () => TransferStatus.queued);
+TransferStatus transferStatusFromString(String? value) => TransferStatus.values
+    .firstWhere((s) => s.name == value, orElse: () => TransferStatus.queued);
 
 class Contact {
   Contact({
@@ -29,6 +37,10 @@ class Contact {
     this.trusted = true,
     this.sasConfirmed = false,
     this.blocked = false,
+    this.commandsEnabled = false,
+    this.commandsIsolated = false,
+    this.commandsIsolationReason,
+    this.commandsEnabledAt,
   });
 
   final String deviceId;
@@ -42,6 +54,18 @@ class Contact {
   bool sasConfirmed;
   bool blocked;
 
+  /// Local, per-contact permission: may this peer run sandboxed commands here?
+  ///
+  /// Always false until the user enables it explicitly for this chat. It is
+  /// never inferred from trust, pairing or a remote request.
+  bool commandsEnabled;
+
+  /// Set when a command violated the sandbox policy. Commands stay blocked
+  /// until the user reviews the reason and re-enables them deliberately.
+  bool commandsIsolated;
+  String? commandsIsolationReason;
+  int? commandsEnabledAt;
+
   Map<String, dynamic> toJson() => {
         'deviceId': deviceId,
         'alias': alias,
@@ -53,6 +77,10 @@ class Contact {
         'trusted': trusted,
         'sasConfirmed': sasConfirmed,
         'blocked': blocked,
+        'commandsEnabled': commandsEnabled,
+        'commandsIsolated': commandsIsolated,
+        'commandsIsolationReason': commandsIsolationReason,
+        'commandsEnabledAt': commandsEnabledAt,
       };
 
   factory Contact.fromJson(Map<String, dynamic> json) => Contact(
@@ -66,6 +94,10 @@ class Contact {
         trusted: json['trusted'] as bool? ?? true,
         sasConfirmed: json['sasConfirmed'] as bool? ?? false,
         blocked: json['blocked'] as bool? ?? false,
+        commandsEnabled: json['commandsEnabled'] as bool? ?? false,
+        commandsIsolated: json['commandsIsolated'] as bool? ?? false,
+        commandsIsolationReason: json['commandsIsolationReason'] as String?,
+        commandsEnabledAt: (json['commandsEnabledAt'] as num?)?.toInt(),
       );
 }
 
@@ -254,6 +286,8 @@ class TransferFile {
     this.localPath,
     this.status = TransferStatus.queued,
     this.error,
+    this.quarantined = false,
+    this.quarantineReason,
   });
 
   final String fileId;
@@ -266,6 +300,11 @@ class TransferFile {
   TransferStatus status;
   String? error;
 
+  /// Risky files (executables, scripts, macro documents) are stored in a
+  /// quarantine folder and never opened or executed automatically.
+  bool quarantined;
+  String? quarantineReason;
+
   Map<String, dynamic> toJson() => {
         'fileId': fileId,
         'name': name,
@@ -276,6 +315,8 @@ class TransferFile {
         'localPath': localPath,
         'status': status.name,
         'error': error,
+        'quarantined': quarantined,
+        'quarantineReason': quarantineReason,
       };
 
   factory TransferFile.fromJson(Map<String, dynamic> json) => TransferFile(
@@ -288,6 +329,8 @@ class TransferFile {
         localPath: json['localPath'] as String?,
         status: transferStatusFromString(json['status'] as String?),
         error: json['error'] as String?,
+        quarantined: json['quarantined'] as bool? ?? false,
+        quarantineReason: json['quarantineReason'] as String?,
       );
 }
 
@@ -365,7 +408,7 @@ class Settings {
     this.alias,
     this.port = 53317,
     this.downloadsDir,
-    this.discoveryEnabled = true,
+    this.discoveryEnabled = false,
     this.maxParallelChunks = 4,
     this.stealthAlias = false,
   });
@@ -390,10 +433,11 @@ class Settings {
         alias: json['alias'] as String?,
         port: (json['port'] as num?)?.toInt() ?? 53317,
         downloadsDir: json['downloadsDir'] as String?,
-        discoveryEnabled: json['discoveryEnabled'] as bool? ?? true,
+        discoveryEnabled: json['discoveryEnabled'] as bool? ?? false,
         maxParallelChunks: (json['maxParallelChunks'] as num?)?.toInt() ?? 4,
         stealthAlias: json['stealthAlias'] as bool? ?? false,
       );
 }
 
-String encodeJson(Object value) => const JsonEncoder.withIndent('  ').convert(value);
+String encodeJson(Object value) =>
+    const JsonEncoder.withIndent('  ').convert(value);

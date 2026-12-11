@@ -62,9 +62,11 @@ class PinnedHttpsClient {
     bool signBody = true,
   }) {
     if (expectedDeviceId == null) {
-      return _unpinned(host, port, method, path, body, extraHeaders, timeout, signForDeviceId, signBody);
+      return _unpinned(host, port, method, path, body, extraHeaders, timeout,
+          signForDeviceId, signBody);
     }
-    final session = _sessions.putIfAbsent(expectedDeviceId, () => _PinnedSession(expectedDeviceId));
+    final session = _sessions.putIfAbsent(
+        expectedDeviceId, () => _PinnedSession(expectedDeviceId));
     return session.request(
       client: this,
       host: host,
@@ -171,9 +173,8 @@ class PinnedHttpsClient {
       }
       if (bytes.isNotEmpty) request.add(bytes);
       final response = await request.close().timeout(timeout);
-      final collected = await response
-          .fold<List<int>>(<int>[], (acc, chunk) => acc..addAll(chunk))
-          .timeout(timeout);
+      final collected = await response.fold<List<int>>(
+          <int>[], (acc, chunk) => acc..addAll(chunk)).timeout(timeout);
       completed = true;
       return ApiResponse(
         statusCode: response.statusCode,
@@ -181,7 +182,8 @@ class PinnedHttpsClient {
         deviceId: '',
         headers: {
           for (final name in ['content-type', 'x-ps-error'])
-            if (response.headers.value(name) != null) name: response.headers.value(name)!,
+            if (response.headers.value(name) != null)
+              name: response.headers.value(name)!,
         },
       );
     } on TimeoutException {
@@ -291,7 +293,8 @@ class _PinnedSession {
       signBody: signBody,
     );
     if (_verified == null) {
-      throw ApiException('Peer did not present a pinned certificate', statusCode: 495);
+      throw ApiException('Peer did not present a pinned certificate',
+          statusCode: 495);
     }
     return ApiResponse(
       statusCode: response.statusCode,

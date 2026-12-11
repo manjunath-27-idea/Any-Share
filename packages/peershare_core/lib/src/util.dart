@@ -7,12 +7,13 @@ import 'package:crypto/crypto.dart' as crypto;
 
 final Random _secureRandom = Random.secure();
 
-String randomHex(int bytes) => List<int>.generate(bytes, (_) => _secureRandom.nextInt(256))
-    .map((b) => b.toRadixString(16).padLeft(2, '0'))
-    .join();
+String randomHex(int bytes) =>
+    List<int>.generate(bytes, (_) => _secureRandom.nextInt(256))
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
 
-Uint8List randomBytes(int bytes) =>
-    Uint8List.fromList(List<int>.generate(bytes, (_) => _secureRandom.nextInt(256)));
+Uint8List randomBytes(int bytes) => Uint8List.fromList(
+    List<int>.generate(bytes, (_) => _secureRandom.nextInt(256)));
 
 String sha256Hex(List<int> data) => crypto.sha256.convert(data).toString();
 

@@ -15,6 +15,7 @@ mkdir -p "$a_dir" "$b_dir"
 pids=()
 cleanup() {
   for pid in "${pids[@]:-}"; do kill "$pid" 2>/dev/null || true; done
+  pkill -f "$work" 2>/dev/null || true
   wait 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -40,15 +41,16 @@ pids+=($!)
 
 otp="$(wait_for "$a_log" 'Pair code: *[0-9]{6}' | grep -oE '[0-9]{6}' | head -n1)"
 alice_id="$(wait_for "$a_log" 'Device ID: *[0-9a-f]{64}' | grep -oE '[0-9a-f]{64}' | head -n1)"
-[[ -n "$otp" && -n "$alice_id" ]] || { cat "$a_log" "$a_err"; exit 1; }
-echo "A ready: otp=$otp device=${alice_id:0:12}..."
+actual_port_a="$(wait_for "$a_log" 'Port: *[0-9]+' | grep -oE '[0-9]+' | tail -n1)"
+[[ -n "$otp" && -n "$alice_id" && -n "$actual_port_a" ]] || { cat "$a_log" "$a_err"; exit 1; }
+echo "A ready: otp=$otp port=$actual_port_a device=${alice_id:0:12}..."
 
 echo "Starting node B and pairing..."
 dart run "$cli" serve --dir "$b_dir" --alias Bob --port "$port_b" --no-mdns --no-discovery >"$work/b.log" 2>"$work/b.err" &
 pids+=($!)
 sleep 5
 
-dart run "$cli" pair --dir "$b_dir" --host 127.0.0.1 --port "$port_a" --otp "$otp" --no-mdns --no-discovery
+dart run "$cli" pair --dir "$b_dir" --host 127.0.0.1 --port "$actual_port_a" --otp "$otp" --no-mdns --no-discovery
 echo "Sending a chat message..."
 dart run "$cli" text --dir "$b_dir" --peer "$alice_id" --text 'acceptance hello' --no-mdns --no-discovery
 

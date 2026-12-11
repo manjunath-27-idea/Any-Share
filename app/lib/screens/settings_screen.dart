@@ -14,7 +14,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _alias;
-  bool _discovery = true;
+  bool _discovery = false;
   bool _stealth = false;
   double _parallel = 4;
   bool _initialized = false;
@@ -26,7 +26,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (_initialized) return;
     final controller = AppScope.read(context);
     _alias = TextEditingController(text: controller.alias);
-    _discovery = controller.core?.store.settings.discoveryEnabled ?? true;
+    _discovery = controller.core?.store.settings.discoveryEnabled ?? false;
     _stealth = controller.core?.store.settings.stealthAlias ?? false;
     _parallel = (controller.core?.maxParallelChunks ?? 4).toDouble();
     _initialized = true;
@@ -45,9 +45,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       await controller.setAlias(value);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Display name updated')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Display name updated')));
     } finally {
       if (mounted) setState(() => _savingAlias = false);
     }
@@ -58,8 +57,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (path == null) return;
     await controller.setDownloads(path);
     if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('Downloads: $path')));
+  }
+
+  Future<void> _disableAllCommands(AppController controller) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Disable command execution everywhere?'),
+        content: const Text(
+          'Every chat loses the permission immediately. You can re-enable a '
+          'specific chat later with its confirmation dialog.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialog).pop(true),
+            child: const Text('Disable all'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await controller.disableAllCommands();
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Downloads: $path')),
+      const SnackBar(
+        content: Text('Command execution disabled for every chat'),
+      ),
     );
   }
 
@@ -88,16 +117,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           maxLength: 48,
                           decoration: InputDecoration(
                             labelText: 'Display name',
-                            helperText:
-                                'Shown to paired contacts and in discovery beacons',
+                            helperText: 'Shown to paired contacts; only in beacons if Visible on LAN is on',
                             suffixIcon: _savingAlias
                                 ? const Padding(
                                     padding: EdgeInsets.all(12),
                                     child: SizedBox(
                                       width: 18,
                                       height: 18,
-                                      child:
-                                          CircularProgressIndicator(strokeWidth: 2),
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
                                     ),
                                   )
                                 : IconButton(
@@ -109,7 +138,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           onSubmitted: (_) => _saveAlias(controller),
                         ),
                         const SizedBox(height: 6),
-                        _KeyValue(label: 'Device ID', value: controller.deviceId),
+                        _KeyValue(
+                          label: 'Device ID',
+                          value: controller.deviceId,
+                        ),
                         const SizedBox(height: 6),
                         _KeyValue(
                           label: 'HTTPS port',
@@ -177,16 +209,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                   ),
                 ),
-                _Section(title: 'Discovery & privacy'),
+                _Section(title: 'Visibility & privacy'),
                 Card(
                   child: Column(
                     children: [
                       SwitchListTile(
-                        secondary: const Icon(Icons.radar),
-                        title: const Text('Discover nearby devices'),
+                        secondary: const Icon(Icons.wifi_tethering),
+                        title: const Text('Visible on LAN'),
                         subtitle: const Text(
-                          'Send and listen for low-frequency LAN beacons. '
-                          'Manual addresses and QR pairing still work when off.',
+                          'Off by default. When on, this device sends LAN '
+                          'beacons and answers mDNS so nearby devices can find '
+                          'it. Pairing by code, QR or address always works.',
                         ),
                         value: _discovery,
                         onChanged: (value) async {
@@ -199,15 +232,64 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         secondary: const Icon(Icons.visibility_off_outlined),
                         title: const Text('Hide my name in beacons'),
                         subtitle: const Text(
-                          'Paired contacts still recognise your rotating tag; '
-                          'unpaired devices only see "PeerShare device".',
+                          'Only used while Visible on LAN is on. Paired contacts '
+                          'still recognise your rotating tag; unpaired devices '
+                          'only see "PeerShare device".',
                         ),
                         value: _stealth,
-                        onChanged: (value) async {
-                          setState(() => _stealth = value);
-                          await controller.setStealthAlias(value);
-                        },
+                        onChanged: _discovery
+                            ? (value) async {
+                                setState(() => _stealth = value);
+                                await controller.setStealthAlias(value);
+                              }
+                            : null,
                       ),
+                      const Divider(height: 1),
+                      const ListTile(
+                        leading: Icon(Icons.lock_outline),
+                        title: Text('No unsolicited traffic when off'),
+                        subtitle: Text(
+                          'With Visible on LAN off, PeerShare opens no '
+                          'multicast or broadcast sockets. Returning sessions '
+                          'reconnect only to addresses you already paired with.',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                _Section(title: 'Command execution'),
+                Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.terminal),
+                        title: const Text('Off by default, per chat'),
+                        subtitle: Text(
+                          controller.chatsWithCommands == 0
+                              ? 'No chat can run commands. Enable it from the '
+                                    'shield/terminal button inside a specific chat.'
+                              : '${controller.chatsWithCommands} chat'
+                                    '${controller.chatsWithCommands == 1 ? '' : 's'} '
+                                    'can run sandboxed commands. Each chat is an '
+                                    'independent allow-list sandbox.',
+                        ),
+                      ),
+                      if (controller.chatsWithCommands > 0) ...[
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(Icons.stop_circle_outlined),
+                          title: const Text(
+                            'Disable command execution everywhere',
+                          ),
+                          subtitle: const Text(
+                            'Emergency stop. Does not delete chats or files.',
+                          ),
+                          trailing: FilledButton.tonal(
+                            onPressed: () => _disableAllCommands(controller),
+                            child: const Text('Disable all'),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -243,7 +325,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         OutlinedButton.icon(
                           onPressed: () {
                             Clipboard.setData(
-                                ClipboardData(text: controller.deviceId));
+                              ClipboardData(text: controller.deviceId),
+                            );
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(content: Text('Device ID copied')),
                             );
@@ -270,7 +353,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ListTile(
                         leading: Icon(Icons.devices),
                         title: Text('Platforms'),
-                        subtitle: Text('Windows · macOS · Linux · Android · iOS'),
+                        subtitle: Text(
+                          'Windows · macOS · Linux · Android · iOS',
+                        ),
                       ),
                     ],
                   ),
@@ -293,9 +378,9 @@ class _Section extends StatelessWidget {
       child: Text(
         title.toUpperCase(),
         style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              letterSpacing: 1.1,
-              color: Theme.of(context).colorScheme.primary,
-            ),
+          letterSpacing: 1.1,
+          color: Theme.of(context).colorScheme.primary,
+        ),
       ),
     );
   }
@@ -314,15 +399,13 @@ class _KeyValue extends StatelessWidget {
       children: [
         SizedBox(
           width: 88,
-          child: Text(label,
-              style: Theme.of(context).textTheme.bodySmall),
+          child: Text(label, style: Theme.of(context).textTheme.bodySmall),
         ),
         Expanded(
           child: SelectableText(
             value,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  fontFamily: 'monospace',
-                ),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(fontFamily: 'monospace'),
           ),
         ),
       ],

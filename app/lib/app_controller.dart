@@ -16,6 +16,7 @@ class AppController extends ChangeNotifier {
   bool _starting = true;
   String? _fatalError;
   String _status = 'Starting…';
+  String _localAddress = '';
   String? _lastNotice;
 
   final Map<String, List<Message>> _messages = {};
@@ -43,9 +44,12 @@ class AppController extends ChangeNotifier {
 
   String get alias => _core?.alias ?? '';
   String get deviceId => _core?.identity.deviceId ?? '';
-  String get shortDeviceId => _core == null ? '' : shortId(_core!.identity.deviceId);
+  String get shortDeviceId =>
+      _core == null ? '' : shortId(_core!.identity.deviceId);
   String get port => '${_core?.port ?? '—'}';
+  String get localAddress => _localAddress.isEmpty ? '—' : _localAddress;
   String get discoveryStatus => _core?.discoveryStatus ?? '—';
+  bool get discoveryEnabled => _core?.store.settings.discoveryEnabled ?? false;
   bool get isolationSuspected => _core?.discovery.isolationSuspected ?? false;
   OtpCode? get pairingCode => _core?.pairingCode;
 
@@ -54,7 +58,9 @@ class AppController extends ChangeNotifier {
   Future<void> initialize() async {
     try {
       final support = await getApplicationSupportDirectory();
-      final storage = Directory('${support.path}${Platform.pathSeparator}peershare');
+      final storage = Directory(
+        '${support.path}${Platform.pathSeparator}peershare',
+      );
       await storage.create(recursive: true);
       Directory? downloads;
       try {
@@ -66,11 +72,11 @@ class AppController extends ChangeNotifier {
             ? '${storage.path}${Platform.pathSeparator}Downloads'
             : '${downloads.path}${Platform.pathSeparator}PeerShare',
         enableMdns: true,
-        discoveryEnabled: true,
       );
       _core = core;
       _bind(core);
       await core.start();
+      _localAddress = await core.primaryLocalAddress();
       _status = core.discoveryStatus;
       _starting = false;
       _refreshContacts();
@@ -102,7 +108,9 @@ class AppController extends ChangeNotifier {
       notifyListeners();
     });
     core.pairedEvents.listen((result) {
-      _notice('Paired with ${result.contact.alias}. Verify code ${result.sas}.');
+      _notice(
+        'Paired with ${result.contact.alias}. Verify code ${result.sas}.',
+      );
       _refreshContacts();
       unawaited(loadMessages(result.contact.deviceId));
       notifyListeners();
@@ -118,9 +126,14 @@ class AppController extends ChangeNotifier {
       } else {
         _nearby.add(peer);
       }
-      _nearby.removeWhere((p) =>
-          p.deviceId != null && _contacts.any((c) => c.deviceId == p.deviceId));
-      _nearby.sort((a, b) => a.alias.toLowerCase().compareTo(b.alias.toLowerCase()));
+      _nearby.removeWhere(
+        (p) =>
+            p.deviceId != null &&
+            _contacts.any((c) => c.deviceId == p.deviceId),
+      );
+      _nearby.sort(
+        (a, b) => a.alias.toLowerCase().compareTo(b.alias.toLowerCase()),
+      );
       _status = core.discoveryStatus;
       notifyListeners();
     });
@@ -146,7 +159,9 @@ class AppController extends ChangeNotifier {
       ..addAll(core.contacts.where((c) => c.trusted && !c.blocked));
     _contacts.sort((a, b) => (b.lastSeen ?? 0).compareTo(a.lastSeen ?? 0));
     _nearby.removeWhere(
-        (p) => p.deviceId != null && _contacts.any((c) => c.deviceId == p.deviceId));
+      (p) =>
+          p.deviceId != null && _contacts.any((c) => c.deviceId == p.deviceId),
+    );
   }
 
   void _refreshNearby() {
@@ -154,8 +169,13 @@ class AppController extends ChangeNotifier {
     if (core == null) return;
     _nearby
       ..clear()
-      ..addAll(core.peers.where(
-          (p) => p.deviceId == null || !_contacts.any((c) => c.deviceId == p.deviceId)));
+      ..addAll(
+        core.peers.where(
+          (p) =>
+              p.deviceId == null ||
+              !_contacts.any((c) => c.deviceId == p.deviceId),
+        ),
+      );
   }
 
   void _refreshTransfers() {
@@ -164,6 +184,20 @@ class AppController extends ChangeNotifier {
     for (final job in core.transferJobs) {
       _transfers[job.id] = job;
     }
+  }
+
+  /// Looks up the received file behind an attachment so the UI can show a
+  /// quarantine warning without trusting the message text.
+  TransferFile? transferFileFor(Attachment? attachment) {
+    if (attachment == null) return null;
+    final job = _transfers[attachment.transferId];
+    if (job == null) return null;
+    for (final file in job.files) {
+      if (attachment.fileId == null || file.fileId == attachment.fileId) {
+        return file;
+      }
+    }
+    return null;
   }
 
   // ------------------------------------------------------------------ pairing
@@ -263,6 +297,13 @@ class AppController extends ChangeNotifier {
 
   Future<void> setDiscoveryEnabled(bool value) async {
     await _requireCore().setDiscoveryEnabled(value);
+    _status = _requireCore().discoveryStatus;
+    if (value) {
+      _notice('LAN discovery enabled. This device now sends beacons.');
+    } else {
+      _nearby.clear();
+      _notice('LAN discovery disabled. Use a code, QR or address to connect.');
+    }
     notifyListeners();
   }
 
@@ -275,6 +316,35 @@ class AppController extends ChangeNotifier {
     await _requireCore().setMaxParallelChunks(value);
     notifyListeners();
   }
+
+  Future<void> setCommandsEnabled(
+    String deviceId,
+    bool enabled, {
+    bool acknowledgeRisk = false,
+  }) async {
+    await _requireCore().setCommandsEnabled(
+      deviceId,
+      enabled,
+      acknowledgeRisk: acknowledgeRisk,
+    );
+    _refreshContacts();
+    if (enabled) {
+      _notice('Command execution is now ON for this chat (sandbox only).');
+    } else {
+      _notice('Command execution is OFF for this chat.');
+    }
+    notifyListeners();
+  }
+
+  Future<void> disableAllCommands() async {
+    await _requireCore().disableAllCommands();
+    _refreshContacts();
+    _notice('Command execution disabled for every chat.');
+    notifyListeners();
+  }
+
+  int get chatsWithCommands =>
+      _contacts.where((contact) => contact.commandsEnabled).length;
 
   Contact? contact(String deviceId) {
     for (final contact in _contacts) {

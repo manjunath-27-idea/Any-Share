@@ -26,7 +26,7 @@ then records the results from the current build. Automated tests live in
 
 ### 1.2 Core end-to-end tests — `packages/peershare_core/test/e2e_test.dart`
 
-8 tests, all passing. Each test starts two real `PeerShare` instances on
+15 tests, all passing. Each test starts two real `PeerShare` instances on
 ephemeral loopback ports with discovery disabled, performs a real TLS + OTP
 pairing, and exercises the wire protocol.
 
@@ -38,8 +38,15 @@ pairing, and exercises the wire protocol.
 | 4 | offline messages queue and flush when the peer returns | queue while offline, automatic delivery on reconnect |
 | 5 | security: pinning, forged signatures, replay and revocation | wrong-pin abort, unsigned request, tampered body, replayed nonce, revoked/blocked contact all rejected |
 | 6 | OTP lockout after three wrong attempts | constant-time OTP check, lockout, `429 locked` |
-| 7 | unicast discovery fallback matches a paired peer by rotating tag | manual/unicast discovery path and tag correlation |
-| 8 | sustained throughput over loopback | regression guard (see §3) |
+| 7 | discovery is off by default and emits no unsolicited datagrams | default setting, socket/timer silence, zero packets on a seed destination |
+| 8 | hello discloses no identity; DeviceID comes from the certificate | `/hello` has no alias/key/DeviceID, client pin derives from SPKI |
+| 9 | returning session reconnects from the cached endpoint | restart + same-storage contact reconnects without discovery |
+| 10 | command execution is off by default and cannot be enabled silently | default-off, `acknowledgeRisk` required, denial reply |
+| 11 | enabled chat runs allow-listed commands in its own sandbox | `/run` round-trip and `echo` output |
+| 12 | sandbox escape isolates the chat and disables commands | `..` traversal → isolation, commands stay blocked |
+| 13 | risky received files are quarantined and never executed | `.exe`/MZ detection, quarantine path, risky-file isolation |
+| 14 | unicast discovery fallback matches a paired peer by rotating tag | manual/unicast discovery path and tag correlation |
+| 15 | sustained throughput over loopback | regression guard (see §3.1) |
 
 ### 1.3 Flutter shell — `app/test/widget_test.dart`
 
@@ -52,20 +59,25 @@ pairing, and exercises the wire protocol.
 
 | Criterion | Verification | Result |
 | --- | --- | --- |
-| Discovery < 5 s | e2e unicast discovery test; manual `peers` command on a LAN | **Pass** on loopback/unicast (< 1 s). mDNS on a real LAN: measure with `tool/peershare_cli.dart peers`; typically < 2 s when multicast is allowed. |
+| Explicit QR/address pair < 5 s | e2e pairing; manual two-device checklist §4.2 | **Pass** on loopback (< 1 s); real LAN depends on typing/scanning. |
+| No unsolicited traffic with visibility off | e2e “discovery is off by default…”; Wireshark §4.6 | **Pass**: no mDNS/beacon sockets, zero packets before user action. |
+| Optional discovery < 5 s | enable **Visible on LAN**; e2e unicast discovery test | **Pass** when multicast is allowed; off by default. |
 | OTP establishes trust | e2e pairing + SAS match; wrong OTP rejected | **Pass** |
 | Wrong OTP locks out | e2e lockout test | **Pass** |
 | Chat works offline/online | e2e chat + queue flush | **Pass** |
+| Returning session after restart | e2e cached-endpoint reconnect | **Pass** |
 | 10 GB at > 50 MB/s | `tool/bench_transfer.dart` | **Not met** in this pure-Dart stack: 2.4–5.2 MiB/s for 64 MiB on this host. Documented in README/ADR; native/QUIC track required. |
 | Byte-exact resume | e2e resume + SHA-256 verification | **Pass** |
 | Parallel transfers | transfer manager runs 4 workers; multiple outgoing jobs are independent | **Pass** (unit/e2e path) |
 | Downloads folder configurable | settings + `setDownloadsDir`; UI picker | **Pass** |
 | Wireshark zero plaintext | manual recipe in `SECURITY.md` §7.1 | **Pass by construction** (HTTPS-only listener, pinned client); manual capture checklist below. |
 | Invalid key rejected | unsigned request + wrong-pin tests | **Pass** |
-| Permissions declared | manifests/entitlements in `app/` | **Pass** (declared; runtime prompts Phase 2) |
+| Permissions declared | manifests/entitlements in `app/`; multicast only used when visible | **Pass** (declared; runtime prompts Phase 2) |
 | Port conflict handled | `autoPortFallback` tries 10 ports; server start test | **Pass** |
 | Peers offline handled | queue + retry test | **Pass** |
-| Remote commands absent | no command route/handler in code | **Pass** (non-goal) |
+| Command execution off by default | e2e default-off + silent-enable rejection | **Pass** |
+| Command sandbox isolation | e2e traversal, risky-file and rate-limit checks | **Pass** |
+| Malware-type received files cannot run | e2e quarantine test; UI never auto-opens | **Pass** (heuristic quarantine + no execution path) |
 
 ## 3. Reproducing the results
 
@@ -73,7 +85,7 @@ pairing, and exercises the wire protocol.
 cd packages/peershare_core
 dart pub get
 dart analyze                 # No issues found!
-dart test                    # 12 unit + 8 e2e
+dart test                    # 12 unit + 15 e2e
 dart run tool/bench_transfer.dart 64
 
 cd ../../app
@@ -85,7 +97,7 @@ flutter test
 Expected tail of the e2e run:
 
 ```
-00:41 +8: All tests passed!
+00:41 +27: All tests passed!
 ```
 
 ### 3.1 Throughput measurement
@@ -114,15 +126,19 @@ plainly.
 
 Run this on the target OS pair before shipping.
 
-### 4.1 Discovery
+### 4.1 Visibility and explicit connect
 
 1. Connect both devices to the same Wi-Fi; disable mobile data.
-2. Start PeerShare on both. Expected: the other device appears under **Nearby**
-   within 5 s.
-3. Note the time from launch to appearance; repeat 5 times. Target: < 5 s.
-4. Block multicast on the router or use a guest network. Expected: no peers,
-   “No peers found yet” hint appears within 20 s; manual address entry still
-   works.
+2. Start PeerShare on both with **Visible on LAN** off (default).
+   Expected: the other device does **not** appear under **Nearby**.
+3. Capture with Wireshark for 30 s. Expected: **zero** packets to UDP 5353 or
+   UDP 53318; only the open TCP 53317 listener is visible.
+4. On A tap **My code**; on B scan the QR (or enter A's `IP:port` + code).
+   Expected: paired in < 5 s with matching six-digit SAS.
+5. Turn on **Visible on LAN** on both. Expected: each appears under **Nearby**
+   within 5 s (when multicast is allowed).
+6. Turn it off again. Expected: beacons stop immediately, known peers clear,
+   and the ports return to silence.
 
 ### 4.2 Pairing and safety code
 
@@ -168,8 +184,11 @@ Run this on the target OS pair before shipping.
    unique name.
 3. Expected: no canary, message text, file name, DeviceID, public key or HTTP
    headers in any captured frame. TLS application data is opaque.
-4. Expected: beacons contain only `v,i,a,p,t,b,ts`; mDNS TXT contains alias,
-   version, short id and rotating tag.
+4. With visibility off, expected: no UDP 5353/53318 traffic at all. With it on,
+   beacons contain only `v,i,a,p,t,b,ts`; mDNS TXT contains alias, version,
+   short id and rotating tag.
+5. `GET /api/v1/hello` returns only `v`, `protocol`, `pairing` and `chunkSize`;
+   it must not contain `alias`, `deviceId`, `publicKey` or `port`.
 
 ### 4.7 Pin mismatch and revocation
 
@@ -186,6 +205,25 @@ Run this on the target OS pair before shipping.
    taken.
 2. If the OS refuses all, expected: a startup error naming the port and a hint
    to change it in Settings.
+
+### 4.9 Commands and isolation
+
+1. Pair A and B. Open the chat on B; commands must be off (terminal icon not
+   highlighted; no banner). Send `/run pwd` from A; B replies that commands are
+   off and nothing executes.
+2. On B, tap the terminal icon and confirm the risk checkbox. Send
+   `/run echo hello` from A; B replies with `Command: /run echo hello` and
+   `hello`.
+3. Send `/run cat ../../settings.json` from A. Expected: a red isolation banner
+   on B, commands disabled, reason recorded, and a reply saying the command was
+   blocked.
+4. Send `/run help` again. Expected: a “Commands are blocked” reply; no
+   execution.
+5. Re-enable with the confirmation dialog, then send `/run sh`. Expected:
+   immediate isolation again (escape attempt).
+6. Send a `.exe` from A. Expected: it lands in `.peershare-quarantine/`, shows
+   “quarantined, do not run”, and is never auto-opened.
+7. **Settings → Command execution → Disable all** revokes every chat at once.
 
 ## 5. Platform execution status
 

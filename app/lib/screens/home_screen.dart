@@ -31,9 +31,9 @@ class HomeScreen extends StatelessWidget {
           ),
           IconButton(
             tooltip: 'Settings',
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const SettingsScreen()),
-            ),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
             icon: const Icon(Icons.settings_outlined),
           ),
         ],
@@ -69,11 +69,16 @@ class HomeScreen extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.error_outline,
-                  size: 48, color: Theme.of(context).colorScheme.error),
+              Icon(
+                Icons.error_outline,
+                size: 48,
+                color: Theme.of(context).colorScheme.error,
+              ),
               const SizedBox(height: 16),
-              Text('PeerShare could not start',
-                  style: Theme.of(context).textTheme.titleLarge),
+              Text(
+                'PeerShare could not start',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
               const SizedBox(height: 8),
               Text(controller.fatalError!, textAlign: TextAlign.center),
               const SizedBox(height: 8),
@@ -150,10 +155,10 @@ class HomeScreen extends StatelessWidget {
               text: 'No contacts yet. Show your code or pair with a nearby device.',
             )
           else
-            ...contacts.map((contact) => _ContactTile(
-                  controller: controller,
-                  contact: contact,
-                )),
+            ...contacts.map(
+              (contact) =>
+                  _ContactTile(controller: controller, contact: contact),
+            ),
           const SizedBox(height: 22),
           _SectionHeader(
             title: 'Nearby',
@@ -175,14 +180,13 @@ class HomeScreen extends StatelessWidget {
             ...nearby.map((peer) => _NearbyTile(peer: peer)),
           if (transfers.isNotEmpty) ...[
             const SizedBox(height: 22),
-            _SectionHeader(
-              title: 'Transfers',
-              subtitle: 'Recent and active',
+            _SectionHeader(title: 'Transfers', subtitle: 'Recent and active'),
+            ...transfers.map(
+              (job) => _TransferTile(
+                job: job,
+                peerAlias: controller.contact(job.peerId)?.alias ?? 'Device',
+              ),
             ),
-            ...transfers.map((job) => _TransferTile(
-                  job: job,
-                  peerAlias: controller.contact(job.peerId)?.alias ?? 'Device',
-                )),
           ],
         ],
       ),
@@ -230,8 +234,12 @@ class _IdentityCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(controller.alias.isEmpty ? 'This device' : controller.alias,
-                          style: theme.textTheme.titleLarge),
+                      Text(
+                        controller.alias.isEmpty
+                            ? 'This device'
+                            : controller.alias,
+                        style: theme.textTheme.titleLarge,
+                      ),
                       const SizedBox(height: 2),
                       Text(
                         'Device ${controller.shortDeviceId} · port ${controller.port}',
@@ -366,7 +374,8 @@ class _EmptyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       elevation: 0,
-      color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+      color: Theme.of(context).colorScheme.surfaceContainerHighest
+          .withValues(alpha: 0.5),
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Row(
@@ -425,10 +434,22 @@ class _ContactTile extends StatelessWidget {
         ),
         title: Row(
           children: [
-            Flexible(child: Text(contact.alias, overflow: TextOverflow.ellipsis)),
+            Flexible(
+              child: Text(contact.alias, overflow: TextOverflow.ellipsis),
+            ),
             if (contact.sasConfirmed) ...[
               const SizedBox(width: 6),
               const Icon(Icons.verified_user, size: 15, color: Colors.green),
+            ],
+            if (contact.commandsEnabled || contact.commandsIsolated) ...[
+              const SizedBox(width: 6),
+              Icon(
+                contact.commandsIsolated ? Icons.gpp_bad : Icons.terminal,
+                size: 15,
+                color: contact.commandsIsolated
+                    ? Theme.of(context).colorScheme.error
+                    : Theme.of(context).colorScheme.primary,
+              ),
             ],
           ],
         ),
@@ -480,18 +501,22 @@ class _ContactTile extends StatelessWidget {
   }
 
   static Future<void> _openChat(
-      BuildContext context, AppController controller, Contact contact) async {
+    BuildContext context,
+    AppController controller,
+    Contact contact,
+  ) async {
     await controller.loadMessages(contact.deviceId);
     if (!context.mounted) return;
     await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ChatScreen(peerId: contact.deviceId),
-      ),
+      MaterialPageRoute(builder: (_) => ChatScreen(peerId: contact.deviceId)),
     );
   }
 
   static Future<void> _showVerify(
-      BuildContext context, AppController controller, Contact contact) async {
+    BuildContext context,
+    AppController controller,
+    Contact contact,
+  ) async {
     final sas = pairingSas(controller.deviceId, contact.deviceId);
     await showDialog<void>(
       context: context,
@@ -507,10 +532,8 @@ class _ContactTile extends StatelessWidget {
             const SizedBox(height: 16),
             SelectableText(
               sas,
-              style: Theme.of(dialog).textTheme.displaySmall?.copyWith(
-                    letterSpacing: 8,
-                    fontWeight: FontWeight.w700,
-                  ),
+              style: Theme.of(dialog).textTheme.displaySmall
+                  ?.copyWith(letterSpacing: 8, fontWeight: FontWeight.w700),
             ),
           ],
         ),
@@ -569,7 +592,8 @@ class _TransferTile extends StatelessWidget {
     final theme = Theme.of(context);
     final done = job.status == TransferStatus.completed;
     final failed = job.status == TransferStatus.failed;
-    final active = job.status == TransferStatus.transferring ||
+    final active =
+        job.status == TransferStatus.transferring ||
         job.status == TransferStatus.preparing ||
         job.status == TransferStatus.queued;
     final progress = done ? 1.0 : job.progress;

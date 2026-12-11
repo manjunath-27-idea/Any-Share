@@ -51,7 +51,8 @@ List<int> _bigIntBytes(BigInt v) {
   var hex = v.toRadixString(16);
   if (hex.length.isOdd) hex = '0$hex';
   final bytes = <int>[
-    for (var i = 0; i < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)
+    for (var i = 0; i < hex.length; i += 2)
+      int.parse(hex.substring(i, i + 2), radix: 16)
   ];
   if (bytes.isEmpty) return [0];
   if ((bytes.first & 0x80) != 0) bytes.insert(0, 0);
@@ -93,8 +94,11 @@ Uint8List _utcTime(DateTime t) {
           '${p(u.hour)}${p(u.minute)}${p(u.second)}Z'));
 }
 
-Uint8List _name(String commonName) =>
-    _seq([_set([_seq([_oid('2.5.4.3'), _utf8(commonName)])])]);
+Uint8List _name(String commonName) => _seq([
+      _set([
+        _seq([_oid('2.5.4.3'), _utf8(commonName)])
+      ])
+    ]);
 
 /// DER-encoded SubjectPublicKeyInfo for a P-256 public key.
 Uint8List spkiDerFromPublicKey(ECPublicKey publicKey) => _seq([
@@ -166,10 +170,16 @@ String generateSelfSignedCertificate({
     ..seed(KeyParameter(
         Uint8List.fromList(List.generate(32, (_) => rand.nextInt(256)))));
   final signer = Signer('SHA-256/ECDSA')
-    ..init(true, ParametersWithRandom(PrivateKeyParameter<ECPrivateKey>(privateKey), random));
+    ..init(
+        true,
+        ParametersWithRandom(
+            PrivateKeyParameter<ECPrivateKey>(privateKey), random));
   final signature = signer.generateSignature(tbs) as ECSignature;
-  final cert =
-      _seq([tbs, _seq([_oid(ecdsaWithSha256Oid)]), _bitString(_seq([_integer(signature.r), _integer(signature.s)]))]);
+  final cert = _seq([
+    tbs,
+    _seq([_oid(ecdsaWithSha256Oid)]),
+    _bitString(_seq([_integer(signature.r), _integer(signature.s)]))
+  ]);
 
   final b64 = base64.encode(cert);
   final lines = <String>[];
@@ -198,7 +208,10 @@ String deviceIdFromCertificate(Uint8List certificateDer) =>
 /// two different TLS sessions and therefore produces different codes.
 String pairingSas(String deviceA, String deviceB) {
   final ids = [deviceA, deviceB]..sort();
-  final digest = sha256Bytes(utf8.encode('peershare-sas-v1|${ids[0]}|${ids[1]}'));
-  final value = (digest[0] << 24 | digest[1] << 16 | digest[2] << 8 | digest[3]) % 1000000;
+  final digest =
+      sha256Bytes(utf8.encode('peershare-sas-v1|${ids[0]}|${ids[1]}'));
+  final value =
+      (digest[0] << 24 | digest[1] << 16 | digest[2] << 8 | digest[3]) %
+          1000000;
   return value.toString().padLeft(6, '0');
 }

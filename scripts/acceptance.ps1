@@ -11,10 +11,32 @@ $aDir = Join-Path $work 'a'
 $bDir = Join-Path $work 'b'
 $aLog = Join-Path $work 'a.log'
 $aErr = Join-Path $work 'a.err'
-$portA = 54317
-$portB = 54327
+
+function Get-FreePort {
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $port = $listener.LocalEndpoint.Port
+    $listener.Stop()
+    return $port
+}
+
+$portA = Get-FreePort
+do {
+    $portB = Get-FreePort
+} while ($portB -eq $portA)
 
 New-Item -ItemType Directory -Force -Path $aDir, $bDir | Out-Null
+
+function Stop-PeerShareNodes([string]$marker) {
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.Name -in @('dart.exe', 'dartvm.exe') -and
+            $_.CommandLine -and $_.CommandLine.Contains($marker)
+        } |
+        ForEach-Object {
+            Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+}
 
 function Wait-ForMatch([string]$path, [string]$pattern, [int]$timeoutSeconds = 60) {
     $deadline = (Get-Date).AddSeconds($timeoutSeconds)
@@ -40,7 +62,8 @@ try {
 
     $otp = Wait-ForMatch $aLog 'Pair code:\s*(\d{6})'
     $aliceId = Wait-ForMatch $aLog 'Device ID:\s*([0-9a-f]{64})'
-    Write-Host "A ready: otp=$otp device=$($aliceId.Substring(0,12))..."
+    $actualPortA = Wait-ForMatch $aLog 'Port:\s*(\d+)'
+    Write-Host "A ready: otp=$otp port=$actualPortA device=$($aliceId.Substring(0,12))..."
 
     Write-Host 'Starting node B and pairing...'
     $b = Start-Process -FilePath 'dart' -ArgumentList @(
@@ -49,7 +72,7 @@ try {
     ) -WorkingDirectory $core -RedirectStandardOutput (Join-Path $work 'b.log') -RedirectStandardError (Join-Path $work 'b.err') -PassThru -NoNewWindow
     Start-Sleep -Seconds 6
 
-    $pairOut = & dart run $cli pair --dir $bDir --host 127.0.0.1 --port $portA --otp $otp --no-mdns --no-discovery 2>&1
+    $pairOut = & dart run $cli pair --dir $bDir --host 127.0.0.1 --port $actualPortA --otp $otp --no-mdns --no-discovery 2>&1
     $pairOut | ForEach-Object { Write-Host "  $_" }
     if ($LASTEXITCODE -ne 0) { throw 'Pairing failed' }
 
@@ -89,5 +112,6 @@ try {
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
         }
     }
+    Stop-PeerShareNodes $work
     Pop-Location
 }

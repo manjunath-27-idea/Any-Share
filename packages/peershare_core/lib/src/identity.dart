@@ -50,7 +50,8 @@ class Identity {
     final path = '$directory${Platform.pathSeparator}$_fileName';
     final file = File(path);
     if (await file.exists()) {
-      final json = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      final json =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
       final identity = Identity(
         deviceId: json['deviceId'] as String,
         alias: json['alias'] as String? ?? _defaultAlias(),
@@ -76,7 +77,9 @@ class Identity {
     final publicKey = pair.publicKey as ECPublicKey;
     final publicPem = CryptoUtils.encodeEcPublicKeyToPem(publicKey);
     final deviceId = deviceIdFromPublicKey(publicKey);
-    final identityAlias = (alias == null || alias.trim().isEmpty) ? _defaultAlias() : alias.trim();
+    final identityAlias = (alias == null || alias.trim().isEmpty)
+        ? _defaultAlias()
+        : alias.trim();
 
     final certPem = generateSelfSignedCertificate(
       privateKey: privateKey,
@@ -135,7 +138,8 @@ class Identity {
     return CryptoUtils.ecSignatureToBase64(signature);
   }
 
-  static bool verifyBase64(String publicKeyPem, String payload, String signatureBase64) {
+  static bool verifyBase64(
+      String publicKeyPem, String payload, String signatureBase64) {
     try {
       final publicKey = CryptoUtils.ecPublicKeyFromPem(publicKeyPem);
       final signature = CryptoUtils.ecSignatureFromBase64(signatureBase64);
@@ -157,7 +161,9 @@ class OtpCode {
 
   static OtpCode generate({Duration lifetime = const Duration(seconds: 60)}) {
     final buffer = randomBytes(4);
-    final value = (buffer[0] << 24 | buffer[1] << 16 | buffer[2] << 8 | buffer[3]) % 1000000;
+    final value =
+        (buffer[0] << 24 | buffer[1] << 16 | buffer[2] << 8 | buffer[3]) %
+            1000000;
     return OtpCode._(
       value.toString().padLeft(6, '0'),
       DateTime.now().add(lifetime).millisecondsSinceEpoch,
@@ -171,5 +177,6 @@ class OtpCode {
     return remaining <= 0 ? 0 : (remaining / 1000).ceil();
   }
 
-  bool matches(String candidate) => constantTimeEqualsString(code, candidate.trim());
+  bool matches(String candidate) =>
+      constantTimeEqualsString(code, candidate.trim());
 }

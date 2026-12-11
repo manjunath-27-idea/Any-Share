@@ -4,29 +4,33 @@
 macOS, Linux, Android and iOS.**
 
 PeerShare has no cloud, no accounts, no telemetry and no internet dependency.
-Two devices on the same network find each other, pair with a six-digit
+Two devices on the same network connect explicitly, pair with a six-digit
 offline code or QR, and then talk directly over pinned TLS 1.3. Files resume
 byte-exactly after a crash, Wi-Fi change or app restart.
 
 ```
 ┌──────────────────────────── Flutter UI (5 platforms) ────────────────────────────┐
-│  contacts · chat · transfers · settings · QR pairing                              │
+│  contacts · chat · transfers · settings · QR pairing · per-chat commands          │
 └───────────────────────────────────────┬───────────────────────────────────────────┘
                                         │  ChangeNotifier / streams
 ┌───────────────────────────────────────▼───────────────────────────────────────────┐
 │                       packages/peershare_core  (pure Dart)                        │
-│  identity & X.509 · discovery · pairing · signed REST · chunked transfers · store │
+│  identity & X.509 · explicit connect · pairing · signed REST · transfers · store  │
 └───────┬───────────────────┬────────────────────┬───────────────────┬──────────────┘
         │                   │                    │                   │
-   mDNS/DNS-SD      JSON multicast/      HTTPS server :53317     pinned HTTPS
-  _appshare._tcp       broadcast          TLS 1.3 + P-256          client
+   QR / IP:port      optional "Visible      HTTPS server :53317    pinned HTTPS
+  (always works)      on LAN" (off)         TLS 1.3 + P-256         client
 ```
 
 ## What works today (Phase 1)
 
-- **Automatic discovery** over mDNS/DNS-SD (`_appshare._tcp.local`) plus a
-  low-frequency JSON multicast/broadcast beacon. Self-announcements are
-  filtered, and random per-process instance IDs prevent trivial tracking.
+- **Explicit connect by default**: QR / `peershare://pair?...` or the host's
+  `IP:port` plus a six-digit OTP. The app sends no multicast, broadcast or mDNS
+  traffic until the user turns on **Visible on LAN** in Settings.
+- **Optional visibility**: when enabled, mDNS/DNS-SD (`_appshare._tcp.local`)
+  and a low-frequency JSON beacon let nearby devices appear automatically.
+  Self-announcements are filtered and random per-process IDs prevent trivial
+  tracking. Turn it off and the sockets close immediately.
 - **Offline pairing** with a 60-second six-digit OTP (`?pin=`) and/or QR /
   `peershare://pair?...` deep link. Pairing happens *inside* TLS; after the OTP
   both sides display a six-digit SAS derived from both pinned keys.
@@ -38,23 +42,29 @@ byte-exactly after a crash, Wi-Fi change or app restart.
 - **Signed, replay-protected requests**: every route except `/hello` and
   `/pair/request` carries an ECDSA signature over method, path, timestamp,
   nonce and (for control calls) the SHA-256 body hash. ±120 s clock window and
-  a nonce cache.
+  a nonce cache. `/hello` is identity-free; the client derives the peer's
+  DeviceID from the certificate it just verified.
 - **Multiline chat** with emoji, images, GIFs, documents and arbitrary files.
   Messages are persisted locally, queued while offline and flushed when the
   peer reappears.
 - **Resumable chunked transfer** with prepare/manifest, 1 MiB logical chunks,
   crash-safe per-chunk staging, SHA-256 whole-file verification before an
-  atomic move into the Downloads folder, and parallel workers.
-- **Reconnection across SSID/IP changes** using rotating discovery tags plus a
-  last-known endpoint fallback; the pinned identity, not the IP, is the
-  connection key.
-- **Manual address entry** and hotspot/Wi-Fi-Direct guidance when multicast is
-  blocked (guest/enterprise Wi-Fi).
-- **Revocation**: forgetting a contact deletes the pin and history, and the
-  server immediately rejects further requests from that DeviceID.
+  atomic move into the Downloads folder, and parallel workers. Executables and
+  scripts are routed to a quarantine folder instead of Downloads.
+- **Returning sessions** use the last-known endpoint and pinned identity, so a
+  restart reconnects without scanning the LAN. If the peer's IP changed, enter
+  the new `IP:port` once; the pin is unchanged.
+- **Per-chat, opt-in commands**: each chat has its own off-by-default toggle
+  for a fixed allow-list of sandboxed commands. There is no shell, no OS
+  process and no remote terminal; path escapes, shell syntax and risky files
+  isolate the chat and disable commands until a human re-enables them.
+- **Revocation**: forgetting a contact deletes the pin, history and command
+  sandbox, and the server immediately rejects further requests from that
+  DeviceID.
 
-Remote command execution is a **strict non-goal** in Phase 1 and is absent from
-the codebase.
+Remote shell/terminal access remains a **strict non-goal**. The command feature
+is a deliberately small, hermetic interpreter, not a general remote-execution
+channel.
 
 ## Repository layout
 
@@ -62,8 +72,10 @@ the codebase.
 packages/peershare_core/    Pure-Dart protocol engine + tests + CLI + benchmark
   lib/src/identity.dart     keypair persistence, signatures, OTP
   lib/src/x509.dart         minimal RFC 5280 v3 cert generator, DeviceID, SAS
-  lib/src/discovery.dart    beacons, rotating tags, manual peers, QR links
-  lib/src/mdns.dart         small DNS-SD responder for _appshare._tcp.local
+  lib/src/discovery.dart    optional beacons, rotating tags, manual peers, QR
+  lib/src/mdns.dart         optional DNS-SD responder for _appshare._tcp.local
+  lib/src/commands.dart     hermetic, allow-listed per-chat command sandbox
+  lib/src/file_safety.dart  risky-file classifier for quarantine/isolation
   lib/src/pairing.dart      OTP lifetime, attempts, exponential lockout
   lib/src/server.dart       embedded HTTPS API, auth middleware, routes
   lib/src/transport.dart    pinned HTTPS client
@@ -85,7 +97,7 @@ scripts/                    build & packaging scripts per platform
 cd packages/peershare_core
 dart pub get
 dart analyze          # clean
-dart test             # 12 unit + 8 end-to-end tests
+dart test             # 12 unit + 15 end-to-end tests
 ```
 
 Or run everything (core + Flutter shell) with:
@@ -169,8 +181,13 @@ honestly in `docs/ACCEPTANCE-TESTS.md` and the ADR rather than papered over.
 - Bulk chunk bodies rely on TLS 1.3 AEAD for integrity rather than a second
   pure-Dart SHA-256; the request signature still binds method, path, timestamp
   and nonce. Control requests always sign the body hash.
-- Remote commands are not implemented. Phase 3 would require signed allowlists,
-  per-invocation confirmation and OS sandboxing.
+- **Per-chat commands are opt-in and hermetic.** A chat must be explicitly
+  enabled; commands run in a private folder with a fixed allow-list, never
+  through a shell or OS process. Absolute paths, `..`, symlink escapes, shell
+  metacharacters and executable/script files are refused. A violation disables
+  commands and isolates that chat until the user reviews it.
+- Received files with executable/script extensions or executable headers are
+  stored in `.peershare-quarantine` and are never auto-opened or executed.
 
 See `docs/SECURITY.md` for the threat model and residual risks.
 

@@ -1,22 +1,25 @@
 # Delivery phases
 
 The specification defines three phases. This repository implements Phase 1 and
-lays the groundwork for Phases 2–3. Remote command execution is a strict
-non-goal in Phase 1 and is not present anywhere in the code.
+lays the groundwork for Phases 2–3. A deliberate, hermetic per-chat command
+sandbox ships in Phase 1; general remote shells and OS-process execution remain
+strict non-goals.
 
 ## Phase 1 — core, shipped in this repository
 
-**Goal:** two devices on one LAN can discover each other, pair offline, chat
-securely and move large files with byte-exact resume.
+**Goal:** two devices on one LAN can connect explicitly (or opt into discovery),
+pair offline, chat securely, move large files with byte-exact resume, and run a
+tiny allow-listed command set only when a chat opts in.
 
 Delivered:
 
 - [x] Cross-platform Flutter shell (Windows, macOS, Linux, Android, iOS) with
-      contacts, chat, transfers and settings.
+      contacts, chat, transfers, commands and settings.
 - [x] Pure-Dart core (`packages/peershare_core`) shared by every platform.
-- [x] mDNS/DNS-SD (`_appshare._tcp.local`) plus low-frequency JSON beacons;
-      self-filtering; isolation detection.
-- [x] Manual IP entry and QR/`peershare://` pairing as fallback.
+- [x] Explicit QR / `IP:port` + OTP connect as the default; returning sessions
+      reuse cached endpoints and pins.
+- [x] Optional mDNS/DNS-SD (`_appshare._tcp.local`) plus low-frequency JSON
+      beacons behind **Visible on LAN**; off by default, sockets closed when off.
 - [x] Persistent P-256 identity, self-signed X.509 v3 certificate,
       `DeviceID = SHA-256(SPKI)`.
 - [x] Offline six-digit OTP (60 s, single-use, throttled, lockout) and SAS
@@ -25,22 +28,29 @@ Delivered:
 - [x] Signed, replay-protected REST/JSON over TLS 1.3 on port 53317
       (configurable, auto port fallback).
 - [x] Multiline chat, emoji, images, GIFs, arbitrary documents; local history.
-- [x] Offline queueing and automatic reconnect across SSID/IP changes.
+- [x] Offline queueing and automatic retry against cached endpoints.
 - [x] Two-step upload: `prepare` negotiation, 1 MiB logical chunks batched up to
       4 MiB, SHA-256 verification, atomic move to a configurable Downloads
       folder, resume from acknowledged ranges, parallel workers.
-- [x] Contact revocation/forget; blocked devices rejected server-side.
+- [x] Risky received files quarantined and never auto-opened.
+- [x] Per-chat, off-by-default command interpreter: fixed allow-list, no shell,
+      no OS process, per-chat folder, isolation on violation.
+- [x] Contact revocation/forget; blocked devices rejected server-side; command
+      sandboxes deleted on forget.
 - [x] Platform permissions/entitlements: Android manifest, iOS/macOS local
-      network + multicast, Windows/Linux firewall guidance.
+      network + multicast (used only when visibility is on), Windows/Linux
+      firewall guidance.
 - [x] CLI (`tool/peershare_cli.dart`) and throughput benchmark
       (`tool/bench_transfer.dart`).
-- [x] Automated tests: 12 unit + 8 end-to-end; Flutter analyze + widget tests.
+- [x] Automated tests: 12 unit + 15 end-to-end; Flutter analyze + widget tests.
 - [x] Docs: ADR, protocol, security/threat model, platform matrix, user guide,
       acceptance tests, this phase plan; build/packaging scripts.
 
 Explicit Phase 1 non-goals:
 
-- Remote command execution of any kind.
+- Remote shell/terminal access, arbitrary binaries, or any OS process started on
+  behalf of a peer. The command feature is a path-confined allow-list only.
+- OS-level sandboxing (container/AppContainer/seatbelt) for that interpreter.
 - Internet relay, NAT traversal, accounts, cloud sync.
 - Group chats or multi-peer transfers.
 - Native/QUIC transport (performance target documented as unmet).
@@ -64,8 +74,10 @@ Planned, not implemented here:
    backgrounded; notification with progress and cancel.
 7. **Networking hardening**: include `x-ps-offset`/`x-ps-chunk-count` in the
    signature canonical string (protocol v2); optional TLS-version assertion via
-   a native probe; IPv6-only network testing.
-8. **Performance**: platform-native SHA-256 via FFI, larger batches, adaptive
+   a native probe; IPv6-only network testing; optional closed-port listener.
+8. **Command hardening**: OS-level sandbox for the interpreter, per-invocation
+   approval option, signed allow-list extensions, audit log export.
+9. **Performance**: platform-native SHA-256 via FFI, larger batches, adaptive
    concurrency; re-measure and update the throughput guard.
 
 ## Phase 3 — ecosystem and distribution
@@ -87,8 +99,9 @@ Planned:
 4. **Hardened transport track**: QUIC (or a Rust core) with SPAQE2 and BLAKE3,
    targeting the original 10 GB / >50 MB/s acceptance criterion, behind a
    feature flag and negotiated downgrade to TLS 1.3.
-5. **Remote commands (optional, gated)**: if ever added, they must be
-   - off by default and never part of Phase 1;
+5. **Command extensions (optional, gated)**: any widening beyond the Phase 1
+   allow-list must be
+   - off by default and never enabled implicitly;
    - restricted to an explicit, signed allowlist of executables;
    - confirmed per invocation by the receiving user;
    - executed inside an OS sandbox with no ambient credentials;

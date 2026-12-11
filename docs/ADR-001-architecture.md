@@ -8,15 +8,16 @@
 ## Context
 
 PeerShare must work with **zero internet access** on Windows, macOS, Linux,
-Android and iOS. It needs automatic LAN discovery, offline pairing, encrypted
-chat, resumable large-file transfer, persistent device identity and strict
-per-contact pinning. Human work is split across 5 platforms, and the first
-release must be buildable and testable by a small team.
+Android and iOS. It needs explicit or opt-in LAN discovery, offline pairing,
+encrypted chat, resumable large-file transfer, persistent device identity, strict
+per-contact pinning and a deliberately narrow, opt-in per-chat command sandbox.
+Human work is split across 5 platforms, and the first release must be buildable
+and testable by a small team.
 
 Two tracks were proposed:
 
-1. **Pragmatic:** HTTPS (TLS 1.3) over TCP on port 53317, REST/JSON, mDNS +
-   multicast discovery, Flutter UI, pure-Dart core.
+1. **Pragmatic:** HTTPS (TLS 1.3) over TCP on port 53317, REST/JSON, opt-in
+   mDNS + multicast discovery, Flutter UI, pure-Dart core.
 2. **Hardened:** QUIC + SPAQE2 + BLAKE3, native transport, maximal performance
    and metadata resistance.
 
@@ -82,27 +83,35 @@ same pinned HTTPS client. TLS 1.3, ECDSA P-256 certificates, REST/JSON.
 parallel requests to hide latency. Port conflicts are handled by trying up to
 10 successive ports.
 
-### 3. mDNS/DNS-SD plus low-frequency JSON beacons
+### 3. Explicit connect by default; discovery is opt-in
 
-**Decision:** Advertise `_appshare._tcp.local` over UDP 5353 and, in parallel,
-send a compact JSON UDP beacon to `224.0.0.167:53318` (and to configured
-seeds). Discovery is a hint only; TLS pinning is the authentication boundary.
+**Decision:** The default connect path is QR / `peershare://` link or manual
+`IP:port` plus the six-digit OTP. mDNS `_appshare._tcp.local` and the compact
+JSON beacon to `224.0.0.167:53318` exist only behind the **Visible on LAN**
+setting, which is off on first launch. When off, no UDP socket is opened and no
+timer is scheduled. Returning sessions reuse the contact's cached
+`lastHost`/`lastPort`.
 
 **Why:**
 
-- mDNS is the interoperable, OS-integrated standard and lets other DNS-SD
-  browsers see the service.
-- Some networks and adapters drop multicast or mDNS specifically; the JSON
-  beacon is a second, independently parseable path using the same socket.
-- Beacons carry only a random per-process instance ID, alias, port, bucket and
-  a rotating HMAC tag — never the permanent DeviceID. Paired peers can
-  correlate the tag; observers cannot.
-- Manual IP entry and QR links cover client/VLAN isolation and hotspot setups.
+- Users asked for a tool that is silent on the network unless they choose to be
+  visible. An open listener is still necessary for reconnects, but unsolicited
+  announcements are not.
+- mDNS and multicast/broadcast are the easiest signals for a passive observer to
+  collect and the most likely to be blocked on guest/enterprise Wi-Fi.
+- The pinned certificate is the identity, so an address is only a hint. Explicit
+  connect loses nothing in trust and works on every network.
+- When users do opt in, mDNS is the interoperable DNS-SD path and the JSON
+  beacon is a second, independently parseable path.
 
-**Consequences:** Multicast may be blocked on guest/enterprise Wi-Fi. The app
-detects “no peers after 20 s”, surfaces the isolation hint, and offers manual
-address entry. Two instances on one machine must use different discovery ports
-(tests inject unicast seeds to avoid this).
+**Consequences:** There is no zero-interaction “peers appear” experience by
+default. Beacons carry only a random per-process instance ID, alias, port,
+bucket and a rotating HMAC tag — never the permanent DeviceID. Two instances on
+one machine must use different discovery ports (tests inject unicast seeds and
+keep discovery off). If a peer's IP changes while visibility is off, the user
+enters the new address once; the pin is unchanged. Removing announcements does
+not hide the open listener or the DeviceID derivable from its certificate
+(documented in `SECURITY.md` §3.7).
 
 ### 4. Symmetric roles, no fixed client or server
 

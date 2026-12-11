@@ -12,8 +12,12 @@ cloud component.
 | Purpose | Transport | Default port |
 | --- | --- | --- |
 | Embedded HTTPS API | TCP + TLS 1.3, ECDSA P-256 | **53317** (configurable, tries +1…+9 if busy) |
-| JSON discovery beacon | UDP multicast/broadcast | **53318** |
-| mDNS/DNS-SD (`_appshare._tcp.local`) | UDP multicast | **5353** (standard) |
+| JSON discovery beacon (opt-in) | UDP multicast/broadcast | **53318** |
+| mDNS/DNS-SD, `_appshare._tcp.local` (opt-in) | UDP multicast | **5353** (standard) |
+
+Discovery is **off by default**: until the user turns on **Visible on LAN**,
+PeerShare opens none of the UDP sockets above and sends no unsolicited traffic.
+The HTTPS listener is always open so already-paired devices can reconnect.
 
 All API payloads are JSON (`content-type: application/json`). Chunk uploads are
 `application/octet-stream`. There is **no HTTP listener** and no redirect from
@@ -40,21 +44,36 @@ DeviceID = lowercase hex SHA-256( SubjectPublicKeyInfo DER )
 The identity is persisted in `<storage>/identity.json`; the public key is also
 stored in each contact record so signatures can be verified offline.
 
-## 3. Discovery
+## 3. Connecting
 
-Discovery is a *hint*. Trust always comes from TLS pinning.
+Trust always comes from TLS pinning. There are two ways to find the address;
+only the second one is automatic.
 
-### 3.1 mDNS
+### 3.0 Explicit connect (default)
+
+1. The host shows its `IP:port` and a 60-second OTP, or a QR / deep link that
+   contains both.
+2. The guest connects directly, verifies the certificate pin on first use, and
+   sends the OTP inside TLS.
+3. Returned sessions reuse the contact's cached `lastHost`/`lastPort`. If the
+   address changed, the user enters the new `IP:port` once; the pin is
+   unchanged.
+
+No mDNS, multicast, broadcast or BLE traffic is involved in this path.
+
+### 3.1 mDNS (opt-in)
+
+Only active while **Visible on LAN** is on.
 
 The service instance is named `PeerShare-<hex>._appshare._tcp.local`, with a
 target host `peershare-<hex>.local`. The responder answers PTR/SRV/TXT/A/AAAA
 queries and publishes TTL 120 s. The TXT record carries `alias`, `v=1`,
 `device` (short id) and `tag`.
 
-### 3.2 JSON beacon
+### 3.2 JSON beacon (opt-in)
 
-Sent to `224.0.0.167:53318` (IPv4) and `ff02::1`/configured seeds every second,
-and immediately on start. Shape:
+Only active while **Visible on LAN** is on. Sent to `224.0.0.167:53318` (IPv4)
+and `ff02::1`/configured seeds every second, and immediately on opt-in. Shape:
 
 ```json
 {
@@ -97,13 +116,15 @@ valid (60 s) and single-use.
 
 Pairing is a two-message exchange performed **inside TLS**. The client has not
 yet pinned the server, so it performs a *first-use* connection: it computes the
-certificate's DeviceID, checks it matches the `deviceId` echoed by the server,
-and then pins it. The OTP proves physical presence; the SAS proves no relay.
+certificate's DeviceID, uses the `/pair/request` response to confirm the server
+holds the matching key, and then pins it. The OTP proves physical presence; the
+SAS proves no relay.
 
 ### 4.1 Flow
 
-1. **Server displays** a six-digit OTP (`/hello` exposes `pairing: true`; the
-   code itself is only shown on the device or in the QR link).
+1. **Server displays** a six-digit OTP (`/hello` exposes only
+   `pairing: true`; the code itself is only shown on the device or in the QR
+   link).
 2. **Client → `POST /api/v1/pair/request`** (unsigned, inside TLS):
 
 ```json
@@ -111,9 +132,13 @@ and then pins it. The OTP proves physical presence; the SAS proves no relay.
   "otp": "123456",
   "deviceId": "<client DeviceID>",
   "alias": "Bob",
-  "publicKey": "-----BEGIN PUBLIC KEY-----\n..."
+  "publicKey": "-----BEGIN PUBLIC KEY-----\n...",
+  "port": 53317
 }
 ```
+
+`port` lets the responder remember how to reach the initiator later without
+discovery.
 
 3. **Server verifies** the OTP (constant-time), that `deviceId` equals
    `SHA-256(SPKI(publicKey))`, that it is not self-pairing, and that pairing is
@@ -216,7 +241,7 @@ limitation L5).
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| GET | `/api/v1/hello` | none | version, device id, alias, public key, port, chunk size |
+| GET | `/api/v1/hello` | none | protocol version, pairing flag, chunk size (no identity) |
 | POST | `/api/v1/pair/request` | OTP | pairing |
 | POST | `/api/v1/messages` | signed | deliver one chat message |
 | POST | `/api/v1/sync` | signed | fetch messages after a cursor |
@@ -232,17 +257,15 @@ limitation L5).
 {
   "v": 1,
   "protocol": 1,
-  "deviceId": "…",
-  "alias": "Alice",
-  "publicKey": "-----BEGIN PUBLIC KEY-----\n…",
-  "port": 53317,
   "pairing": true,
   "chunkSize": 1048576
 }
 ```
 
-Used to confirm reachability and to obtain the key for first-use pinning during
-pairing. It is unsigned and carries no secrets.
+Used only to confirm reachability. It is unsigned and deliberately
+identity-free: the peer's DeviceID is `SHA-256(SPKI)` of the certificate on the
+TLS connection the client just verified. It carries no alias, public key, port
+or stable identifier.
 
 ### 6.2 `POST /messages`
 
@@ -365,6 +388,42 @@ Files land in the configured Downloads folder (default
 `<app support>/peershare/Downloads`, or the platform Downloads directory plus
 `PeerShare`). Names are sanitised against traversal and control characters,
 truncated to 180 chars preserving the extension, and de-duplicated with ` (n)`.
+
+Before the atomic move, the receiver classifies the file. Executable/script
+extensions, macro-enabled documents, and executable magic bytes (MZ, ELF,
+Mach-O, shebang) are written to
+`<Downloads>/.peershare-quarantine/<transferId>/` instead, marked
+`quarantined: true` with a `quarantineReason`, and never auto-opened. This is a
+heuristic safety net, not an antivirus.
+
+### 7.6 Commands (per-chat, allow-listed)
+
+Commands are not a separate endpoint. They travel as ordinary signed chat
+messages whose text begins with `/run `:
+
+```
+/run echo hello
+/run ls
+/run cat notes.txt
+```
+
+The receiving side executes the command only if that contact's local
+`commandsEnabled` flag is true and the contact is trusted, unblocked and not
+isolated. The reply is a normal message:
+
+```
+Command: /run echo hello
+Exit: 0
+hello
+```
+
+The interpreter has no shell and starts no OS process. Allow-list: `help`,
+`pwd`, `ls`, `cat`, `mkdir`, `rm`, `echo`, `sha256`, `date`, `whoami`. Commands
+run in `<storage>/commands/<sender DeviceID>/`. Absolute paths, `..`, symlink
+escapes, shell metacharacters and risky files are rejected; a rejection sets
+`commandsIsolated`, disables commands for that chat, and requires explicit
+human re-enable. Commands are rate-limited to one per 1.5 s per contact.
+
 
 ## 8. Error codes
 

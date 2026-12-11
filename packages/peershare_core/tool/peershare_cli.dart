@@ -20,7 +20,8 @@ Future<void> main(List<String> args) async {
   }
   final command = args.first;
   final options = _parseOptions(args.skip(1).toList());
-  final dir = options['dir'] ?? '${Directory.current.path}${Platform.pathSeparator}.peershare';
+  final dir = options['dir'] ??
+      '${Directory.current.path}${Platform.pathSeparator}.peershare';
 
   PeerShare? peer;
   try {
@@ -28,9 +29,13 @@ Future<void> main(List<String> args) async {
       storageDir: dir,
       alias: options['alias'],
       port: int.tryParse(options['port'] ?? ''),
-      discoveryEnabled: options['no-discovery'] == null,
       enableMdns: options['no-mdns'] == null,
     );
+    if (command == 'peers' || options['discover'] != null) {
+      await peer.setDiscoveryEnabled(true);
+    } else if (options['no-discovery'] != null) {
+      await peer.setDiscoveryEnabled(false);
+    }
     switch (command) {
       case 'serve':
         await _serve(peer, options);
@@ -58,7 +63,7 @@ Future<void> main(List<String> args) async {
 Future<void> _serve(PeerShare peer, Map<String, String> options) async {
   if (options['stealth'] != null) await peer.setStealthAlias(true);
   await peer.start();
-  _banner(peer);
+  await _banner(peer);
   stdout.writeln('Serving on port ${peer.port}. Press Ctrl+C to stop.');
   await stdout.flush();
   peer.messageEvents.listen((message) {
@@ -167,7 +172,8 @@ Future<void> _file(PeerShare peer, Map<String, String> options) async {
     if (current == null) break;
     final transferred = current.transferredBytes;
     if (transferred != lastPrinted) {
-      stdout.writeln('${current.status.name} $transferred/${current.totalBytes}');
+      stdout
+          .writeln('${current.status.name} $transferred/${current.totalBytes}');
       lastPrinted = transferred;
     }
     if (current.status == TransferStatus.completed ||
@@ -186,18 +192,20 @@ Future<void> _file(PeerShare peer, Map<String, String> options) async {
 
 Future<void> _qr(PeerShare peer, Map<String, String> options) async {
   await peer.start();
-  _banner(peer);
+  await _banner(peer);
   stdout.writeln(await peer.buildQrPayload());
   await stdout.flush();
   await peer.stop();
 }
 
-void _banner(PeerShare peer) {
+Future<void> _banner(PeerShare peer) async {
   stdout.writeln('Alias:     ${peer.alias}');
+  stdout.writeln('Address:   ${await peer.primaryLocalAddress()}:${peer.port}');
   stdout.writeln('Device ID: ${peer.identity.deviceId}');
   stdout.writeln('Port:      ${peer.port}');
   stdout.writeln('Pair code: ${peer.pairingCode.code}');
   stdout.writeln('Discovery: ${peer.discoveryStatus}');
+  await stdout.flush();
 }
 
 Map<String, String> _parseOptions(List<String> args) {
@@ -222,11 +230,14 @@ Map<String, String> _parseOptions(List<String> args) {
 const _usage = '''
 PeerShare CLI
 
-  serve    --dir DIR [--alias NAME] [--port N] [--stealth] [--no-mdns]
-  peers    --dir DIR [--seconds N]
+  serve    --dir DIR [--alias NAME] [--port N] [--stealth] [--discover] [--no-mdns]
+  peers    --dir DIR [--seconds N]          (enables discovery for the probe)
   pair     --dir DIR --host H --port P --otp 123456
   contacts --dir DIR
   text     --dir DIR --peer DEVICE_ID --text "hello"
   file     --dir DIR --peer DEVICE_ID --path FILE
   qr       --dir DIR [--alias NAME]
+
+Discovery is OFF by default. Use --discover only when you explicitly want
+the device to send LAN beacons/mDNS.
 ''';

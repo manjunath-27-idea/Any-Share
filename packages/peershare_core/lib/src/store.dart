@@ -54,7 +54,8 @@ class Store {
   Future<void> _loadSettings() async {
     final file = File(_settingsPath);
     if (!await file.exists()) return;
-    settings = Settings.fromJson(jsonDecode(await file.readAsString()) as Map<String, dynamic>);
+    settings = Settings.fromJson(
+        jsonDecode(await file.readAsString()) as Map<String, dynamic>);
   }
 
   Future<void> _loadTransfers() async {
@@ -63,7 +64,8 @@ class Store {
     await for (final entity in dir.list()) {
       if (entity is! File || !entity.path.endsWith('.json')) continue;
       try {
-        final job = TransferJob.fromJson(jsonDecode(await entity.readAsString()) as Map<String, dynamic>);
+        final job = TransferJob.fromJson(
+            jsonDecode(await entity.readAsString()) as Map<String, dynamic>);
         _transfers[job.id] = job;
       } catch (_) {
         // Ignore a corrupt manifest; the transfer can be restarted.
@@ -81,7 +83,8 @@ class Store {
       for (final line in await entity.readAsLines()) {
         if (line.trim().isEmpty) continue;
         try {
-          final message = Message.fromJson(jsonDecode(line) as Map<String, dynamic>);
+          final message =
+              Message.fromJson(jsonDecode(line) as Map<String, dynamic>);
           list.add(message);
           _messageIndex[message.id] = message;
         } catch (_) {
@@ -116,7 +119,10 @@ class Store {
     _contacts[contact.deviceId] = contact;
     await atomicWriteString(
       _contactsPath,
-      encodeJson({'version': 1, 'contacts': _contacts.values.map((c) => c.toJson()).toList()}),
+      encodeJson({
+        'version': 1,
+        'contacts': _contacts.values.map((c) => c.toJson()).toList()
+      }),
     );
   }
 
@@ -124,18 +130,23 @@ class Store {
     _contacts.remove(deviceId);
     await atomicWriteString(
       _contactsPath,
-      encodeJson({'version': 1, 'contacts': _contacts.values.map((c) => c.toJson()).toList()}),
+      encodeJson({
+        'version': 1,
+        'contacts': _contacts.values.map((c) => c.toJson()).toList()
+      }),
     );
   }
 
-  Future<void> saveSettings() => atomicWriteString(_settingsPath, encodeJson(settings.toJson()));
+  Future<void> saveSettings() =>
+      atomicWriteString(_settingsPath, encodeJson(settings.toJson()));
 
   List<Message> messagesFor(String peerId) =>
       List<Message>.unmodifiable(_messages[peerId] ?? const []);
 
   Message? messageById(String id) => _messageIndex[id];
 
-  String _messagesPath(String peerId) => '$_messagesDir${Platform.pathSeparator}$peerId.jsonl';
+  String _messagesPath(String peerId) =>
+      '$_messagesDir${Platform.pathSeparator}$peerId.jsonl';
 
   Future<void> addMessage(Message message) async {
     final list = _messages.putIfAbsent(message.peerId, () => []);
@@ -145,7 +156,8 @@ class Store {
     _messageIndex[message.id] = message;
     final file = File(_messagesPath(message.peerId));
     await file.parent.create(recursive: true);
-    await file.writeAsString('${jsonEncode(message.toJson())}\n', mode: FileMode.append, flush: true);
+    await file.writeAsString('${jsonEncode(message.toJson())}\n',
+        mode: FileMode.append, flush: true);
   }
 
   Future<void> updateMessage(Message message) async {

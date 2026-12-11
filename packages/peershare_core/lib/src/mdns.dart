@@ -101,7 +101,8 @@ class MdnsAdvertiser {
   Future<List<InternetAddress>> _addresses() async {
     final result = <InternetAddress>[];
     try {
-      for (final interface in await NetworkInterface.list(includeLoopback: false)) {
+      for (final interface
+          in await NetworkInterface.list(includeLoopback: false)) {
         for (final address in interface.addresses) {
           if (address.address.startsWith('169.254.')) continue;
           result.add(address);
@@ -129,14 +130,18 @@ class MdnsAdvertiser {
       tag: discoveryTag(identity.deviceId, discoveryBucket()),
       bucket: discoveryBucket(),
     );
-    for (final group in [InternetAddress('224.0.0.251'), InternetAddress('ff02::fb')]) {
+    for (final group in [
+      InternetAddress('224.0.0.251'),
+      InternetAddress('ff02::fb')
+    ]) {
       try {
         (_v4 ?? _v6)?.send(packet, group, 5353);
       } catch (_) {}
     }
   }
 
-  void _handleQuery(RawDatagramSocket socket, Uint8List data, InternetAddress from, int fromPort) {
+  void _handleQuery(RawDatagramSocket socket, Uint8List data,
+      InternetAddress from, int fromPort) {
     if (!_running || data.length < 12) return;
     final questions = parseMdnsQuestions(data);
     if (questions.isEmpty) return;
@@ -209,7 +214,8 @@ String readDnsName(Uint8List data, int offset, [int depth = 0]) {
     }
     position++;
     if (position + length > data.length) break;
-    parts.add(utf8.decode(data.sublist(position, position + length), allowMalformed: true));
+    parts.add(utf8.decode(data.sublist(position, position + length),
+        allowMalformed: true));
     position += length;
   }
   return parts.join('.');
@@ -243,7 +249,8 @@ int _encodedNameLength(Uint8List data, int offset) {
   return data.length - offset;
 }
 
-Uint8List _record(String name, int type, List<int> rdata, {bool unique = true, int ttl = 120}) {
+Uint8List _record(String name, int type, List<int> rdata,
+    {bool unique = true, int ttl = 120}) {
   final nameBytes = encodeDnsName(name);
   return Uint8List.fromList([
     ...nameBytes,
@@ -265,7 +272,8 @@ Uint8List buildMdnsResponse({
   int? bucket,
 }) {
   final records = <int>[];
-  records.addAll(_record(mdnsServiceName, 12, encodeDnsName(instance), unique: false));
+  records.addAll(
+      _record(mdnsServiceName, 12, encodeDnsName(instance), unique: false));
   records.addAll(_record(
     instance,
     33,
@@ -320,7 +328,10 @@ List<Map<String, dynamic>> parseMdnsAnswers(Uint8List data) {
     offset += _encodedNameLength(data, offset);
     if (offset + 10 > data.length) break;
     final type = (data[offset] << 8) | data[offset + 1];
-    final ttl = (data[offset + 4] << 24) | (data[offset + 5] << 16) | (data[offset + 6] << 8) | data[offset + 7];
+    final ttl = (data[offset + 4] << 24) |
+        (data[offset + 5] << 16) |
+        (data[offset + 6] << 8) |
+        data[offset + 7];
     final length = (data[offset + 8] << 8) | data[offset + 9];
     offset += 10;
     final rdata = data.sublist(offset, min(offset + length, data.length));

@@ -96,7 +96,8 @@ Future<(int, String)> rawPost(
   final client = HttpClient(context: SecurityContext(withTrustedRoots: false))
     ..badCertificateCallback = (_, __, ___) => true;
   try {
-    final request = await client.postUrl(Uri.parse('https://127.0.0.1:$port$path'));
+    final request =
+        await client.postUrl(Uri.parse('https://127.0.0.1:$port$path'));
     headers.forEach(request.headers.set);
     request.headers.contentLength = body.length;
     request.add(body);

@@ -20,7 +20,8 @@ void main() {
   });
 
   group('identity and certificates', () {
-    test('identity is stable across restarts and binds the TLS certificate', () async {
+    test('identity is stable across restarts and binds the TLS certificate',
+        () async {
       final identity = await Identity.loadOrCreate(temp.path, alias: 'Alice');
       expect(identity.deviceId, hasLength(64));
       expect(identity.alias, 'Alice');
@@ -35,8 +36,10 @@ void main() {
             .replaceAll('-----END CERTIFICATE-----', '')
             .replaceAll(RegExp(r'\s'), ''),
       );
-      expect(deviceIdFromCertificate(Uint8List.fromList(certBytes)), identity.deviceId);
-      expect(deviceIdFromPublicKeyPem(identity.publicKeyPem), identity.deviceId);
+      expect(deviceIdFromCertificate(Uint8List.fromList(certBytes)),
+          identity.deviceId);
+      expect(
+          deviceIdFromPublicKeyPem(identity.publicKeyPem), identity.deviceId);
       expect(spkiDerFromCertificate(Uint8List.fromList(certBytes)),
           spkiDerFromPublicKey(identity.publicKey));
     });
@@ -44,8 +47,10 @@ void main() {
     test('signatures verify and tampering fails', () async {
       final identity = await Identity.loadOrCreate(temp.path);
       final signature = identity.signBase64('hello');
-      expect(Identity.verifyBase64(identity.publicKeyPem, 'hello', signature), isTrue);
-      expect(Identity.verifyBase64(identity.publicKeyPem, 'hello!', signature), isFalse);
+      expect(Identity.verifyBase64(identity.publicKeyPem, 'hello', signature),
+          isTrue);
+      expect(Identity.verifyBase64(identity.publicKeyPem, 'hello!', signature),
+          isFalse);
     });
 
     test('SAS is symmetric and six digits', () async {
@@ -78,7 +83,8 @@ void main() {
         bucket: 42,
         timestamp: 123,
       );
-      final decoded = DiscoveryAnnouncement.tryParse(utf8.encode(jsonEncode(announcement.toJson())))!;
+      final decoded = DiscoveryAnnouncement.tryParse(
+          utf8.encode(jsonEncode(announcement.toJson())))!;
       expect(decoded.alias, 'Alice');
       expect(decoded.port, 53317);
       expect(decoded.bucket, 42);
@@ -87,7 +93,8 @@ void main() {
     });
 
     test('pairing QR payloads parse only valid links', () {
-      final uri = buildPairingUri(host: '192.168.1.7', port: 53317, otp: '123456', alias: 'Bob');
+      final uri = buildPairingUri(
+          host: '192.168.1.7', port: 53317, otp: '123456', alias: 'Bob');
       final parsed = PairLink.tryParse(uri)!;
       expect(parsed.host, '192.168.1.7');
       expect(parsed.port, 53317);
@@ -117,7 +124,8 @@ void main() {
       final answers = parseMdnsAnswers(response);
       final types = answers.map((a) => a['type']).toSet();
       expect(types, containsAll(<int>[12, 33, 16, 1]));
-      final txt = answers.firstWhere((a) => a['type'] == 16)['rdata'] as Uint8List;
+      final txt =
+          answers.firstWhere((a) => a['type'] == 16)['rdata'] as Uint8List;
       expect(utf8.decode(txt, allowMalformed: true), contains('alias=Alice'));
       expect(utf8.decode(txt, allowMalformed: true), contains('tag=cafebabe'));
     });
@@ -125,7 +133,8 @@ void main() {
 
   group('transfer bookkeeping', () {
     test('chunk ranges round-trip', () {
-      final ranges = rangesFromChunks({0, 1, 2, 5, 6}, 8 * 1024 * 1024, 1024 * 1024);
+      final ranges =
+          rangesFromChunks({0, 1, 2, 5, 6}, 8 * 1024 * 1024, 1024 * 1024);
       expect(ranges, [
         [0, 2],
         [5, 6]
@@ -152,7 +161,9 @@ void main() {
   });
 
   group('pairing service', () {
-    test('three bad OTPs lock pairing and correct codes are refused while locked', () {
+    test(
+        'three bad OTPs lock pairing and correct codes are refused while locked',
+        () {
       final pairing = PairingService();
       final good = pairing.code.code;
       expect(pairing.verify('000000x'), 'invalid_otp');
@@ -181,8 +192,22 @@ Uint8List _queryPacket(String name) {
   }
   bytes.add(0);
   return Uint8List.fromList([
-    0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
     ...bytes,
-    0, 12, 0, 1,
+    0,
+    12,
+    0,
+    1,
   ]);
 }
