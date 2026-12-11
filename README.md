@@ -1,0 +1,191 @@
+# PeerShare
+
+**Offline-first, LAN-only chat and resumable large-file transfer for Windows,
+macOS, Linux, Android and iOS.**
+
+PeerShare has no cloud, no accounts, no telemetry and no internet dependency.
+Two devices on the same network find each other, pair with a six-digit
+offline code or QR, and then talk directly over pinned TLS 1.3. Files resume
+byte-exactly after a crash, Wi-Fi change or app restart.
+
+```
+┌──────────────────────────── Flutter UI (5 platforms) ────────────────────────────┐
+│  contacts · chat · transfers · settings · QR pairing                              │
+└───────────────────────────────────────┬───────────────────────────────────────────┘
+                                        │  ChangeNotifier / streams
+┌───────────────────────────────────────▼───────────────────────────────────────────┐
+│                       packages/peershare_core  (pure Dart)                        │
+│  identity & X.509 · discovery · pairing · signed REST · chunked transfers · store │
+└───────┬───────────────────┬────────────────────┬───────────────────┬──────────────┘
+        │                   │                    │                   │
+   mDNS/DNS-SD      JSON multicast/      HTTPS server :53317     pinned HTTPS
+  _appshare._tcp       broadcast          TLS 1.3 + P-256          client
+```
+
+## What works today (Phase 1)
+
+- **Automatic discovery** over mDNS/DNS-SD (`_appshare._tcp.local`) plus a
+  low-frequency JSON multicast/broadcast beacon. Self-announcements are
+  filtered, and random per-process instance IDs prevent trivial tracking.
+- **Offline pairing** with a 60-second six-digit OTP (`?pin=`) and/or QR /
+  `peershare://pair?...` deep link. Pairing happens *inside* TLS; after the OTP
+  both sides display a six-digit SAS derived from both pinned keys.
+- **Persistent device identity**: EC P-256 long-term keypair, custom
+  self-signed X.509 v3 certificate, `DeviceID = SHA-256(SPKI)`. Private keys
+  never leave the device.
+- **Strict per-contact pinning**: the client refuses any certificate whose
+  SPKI hash is not the expected DeviceID. No plaintext fallback.
+- **Signed, replay-protected requests**: every route except `/hello` and
+  `/pair/request` carries an ECDSA signature over method, path, timestamp,
+  nonce and (for control calls) the SHA-256 body hash. ±120 s clock window and
+  a nonce cache.
+- **Multiline chat** with emoji, images, GIFs, documents and arbitrary files.
+  Messages are persisted locally, queued while offline and flushed when the
+  peer reappears.
+- **Resumable chunked transfer** with prepare/manifest, 1 MiB logical chunks,
+  crash-safe per-chunk staging, SHA-256 whole-file verification before an
+  atomic move into the Downloads folder, and parallel workers.
+- **Reconnection across SSID/IP changes** using rotating discovery tags plus a
+  last-known endpoint fallback; the pinned identity, not the IP, is the
+  connection key.
+- **Manual address entry** and hotspot/Wi-Fi-Direct guidance when multicast is
+  blocked (guest/enterprise Wi-Fi).
+- **Revocation**: forgetting a contact deletes the pin and history, and the
+  server immediately rejects further requests from that DeviceID.
+
+Remote command execution is a **strict non-goal** in Phase 1 and is absent from
+the codebase.
+
+## Repository layout
+
+```
+packages/peershare_core/    Pure-Dart protocol engine + tests + CLI + benchmark
+  lib/src/identity.dart     keypair persistence, signatures, OTP
+  lib/src/x509.dart         minimal RFC 5280 v3 cert generator, DeviceID, SAS
+  lib/src/discovery.dart    beacons, rotating tags, manual peers, QR links
+  lib/src/mdns.dart         small DNS-SD responder for _appshare._tcp.local
+  lib/src/pairing.dart      OTP lifetime, attempts, exponential lockout
+  lib/src/server.dart       embedded HTTPS API, auth middleware, routes
+  lib/src/transport.dart    pinned HTTPS client
+  lib/src/transfer.dart     prepare/chunk/resume/verify pipeline
+  lib/src/store.dart        atomic JSON/JSONL persistence
+  lib/src/peer_share.dart   facade wiring everything together
+  tool/peershare_cli.dart   headless CLI for two-machine acceptance tests
+  tool/bench_transfer.dart  end-to-end throughput benchmark
+app/                        Flutter shell for Windows/macOS/Linux/Android/iOS
+docs/                       ADR, protocol, security, platform matrix, guides
+scripts/                    build & packaging scripts per platform
+```
+
+## Quick start
+
+### Run the core test-suite
+
+```bash
+cd packages/peershare_core
+dart pub get
+dart analyze          # clean
+dart test             # 12 unit + 8 end-to-end tests
+```
+
+Or run everything (core + Flutter shell) with:
+
+```powershell
+pwsh scripts/verify.ps1        # Windows
+./scripts/verify.sh            # macOS/Linux
+```
+
+### Two-process acceptance smoke test
+
+```powershell
+pwsh scripts/acceptance.ps1    # pairs, chats and transfers a 4 MiB file over loopback
+./scripts/acceptance.sh
+```
+
+### Run the app (desktop)
+
+```bash
+cd app
+flutter pub get
+flutter run -d windows    # or macos / linux
+```
+
+> The Windows desktop build needs the Visual Studio **Desktop development with
+> C++** workload (MSVC, CMake, Windows 10 SDK). The current machine lacks it, so
+> `flutter run -d windows` cannot link here; `flutter analyze` and
+> `flutter test` both pass. See `docs/PLATFORM-MATRIX.md`.
+
+### Run two headless nodes on one machine (acceptance testing)
+
+```bash
+# terminal 1
+dart run tool/peershare_cli.dart serve --dir /tmp/ps-a --alias Alice --port 53317
+
+# terminal 2
+dart run tool/peershare_cli.dart serve --dir /tmp/ps-b --alias Bob --port 53327
+
+# terminal 2: pair using the OTP printed by terminal 1
+dart run tool/peershare_cli.dart pair --dir /tmp/ps-b \
+  --host 127.0.0.1 --port 53317 --otp <code>
+
+# then chat or send a file
+dart run tool/peershare_cli.dart text --dir /tmp/ps-b --peer <AliceDeviceId> --text "hello"
+dart run tool/peershare_cli.dart file --dir /tmp/ps-b --peer <AliceDeviceId> --path ./big.bin
+```
+
+### Benchmark
+
+```bash
+dart run tool/bench_transfer.dart 256
+```
+
+## Measured performance (this Windows host, loopback)
+
+| Path | Result |
+| --- | --- |
+| Raw `dart:io` TLS to a loopback `HttpServer` | **10–12 MiB/s** |
+| Raw TCP loopback | **~86 MiB/s** |
+| Pure-Dart SHA-256 (`package:crypto` / pointycastle) | **~21–22 MiB/s** |
+| PeerShare end-to-end, 64 MiB file, 4 workers, 4 MiB batched requests | **2.4–5.2 MiB/s** (machine-load dependent) |
+
+The 50 MiB/s acceptance target from the specification is **not met by the
+pragmatic Dart track on this machine**. The bottleneck is the Dart
+`dart:io`/BoringSSL TLS transport (~10–12 MiB/s here) plus hashing the file
+twice in pure Dart; the protocol framing, parallelism and resume logic are not
+the limit. The hardened Phase-2/3 track (native QUIC or a Rust core with
+BLAKE3/native SHA) is the path to the original target. This is recorded
+honestly in `docs/ACCEPTANCE-TESTS.md` and the ADR rather than papered over.
+
+## Security summary
+
+- TLS 1.3 with PFS is negotiated by BoringSSL; Dart's `SecurityContext` cannot
+  force a minimum version, so the app documents this instead of pretending.
+- The server certificate is the identity. Pinning compares the expected
+  DeviceID against `SHA-256(SPKI)` of the presented certificate.
+- OTPs are single-use, 60-second, throttled per IP and locked with exponential
+  backoff after three failures.
+- The SAS is symmetric: `SHA-256("peershare-sas-v1|" + sorted(deviceA, deviceB))`
+  truncated to six digits.
+- Bulk chunk bodies rely on TLS 1.3 AEAD for integrity rather than a second
+  pure-Dart SHA-256; the request signature still binds method, path, timestamp
+  and nonce. Control requests always sign the body hash.
+- Remote commands are not implemented. Phase 3 would require signed allowlists,
+  per-invocation confirmation and OS sandboxing.
+
+See `docs/SECURITY.md` for the threat model and residual risks.
+
+## Documentation
+
+- [`docs/ADR-001-architecture.md`](docs/ADR-001-architecture.md)
+- [`docs/PROTOCOL.md`](docs/PROTOCOL.md)
+- [`docs/SECURITY.md`](docs/SECURITY.md)
+- [`docs/PLATFORM-MATRIX.md`](docs/PLATFORM-MATRIX.md)
+- [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md)
+- [`docs/ACCEPTANCE-TESTS.md`](docs/ACCEPTANCE-TESTS.md)
+- [`docs/PHASES.md`](docs/PHASES.md)
+
+## License
+
+MIT. Cryptographic primitives are provided by `basic_utils` / `pointycastle`;
+the certificate encoder is implemented locally to produce DER that BoringSSL
+accepts.
