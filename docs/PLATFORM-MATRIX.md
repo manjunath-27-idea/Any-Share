@@ -7,10 +7,10 @@ has not been executed.
 
 | Platform | UI shell | Core engine | Connect model | Build tooling needed | Status |
 | --- | --- | --- | --- | --- | --- |
-| Windows 10/11 | Flutter desktop | pure Dart | QR/IP:port by default; mDNS + UDP opt-in | Visual Studio 2022 “Desktop development with C++” (MSVC v143, CMake, Windows 10/11 SDK), Flutter SDK | **analyzed** (blocked: VS C++ workload missing on this host) |
+| Windows 10/11 | Flutter desktop | pure Dart | QR/IP:port by default; mDNS + UDP opt-in | Visual Studio 2022 “Desktop development with C++” (MSVC v143, CMake, Windows 10/11 SDK), Flutter SDK | **verified** build + launch (manual two-device checklist pending) |
 | macOS 12+ | Flutter desktop | pure Dart | QR/IP:port by default; mDNS + UDP opt-in | Xcode 15+, CocoaPods, Flutter SDK | **analyzed** (cannot build off-macOS) |
 | Linux x64 | Flutter desktop | pure Dart | QR/IP:port by default; mDNS + UDP opt-in | clang, cmake, ninja, GTK 3 dev headers, `libsecret` optional, Flutter SDK | **analyzed** |
-| Android 8+ (API 26+) | Flutter | pure Dart | QR/IP:port by default; mDNS + UDP opt-in | Android Studio / SDK 34+, JDK 17, Flutter SDK | **analyzed** (JDK/JBR execution error on this host) |
+| Android 8+ (API 26+) | Flutter | pure Dart | QR/IP:port by default; mDNS + UDP opt-in | Android Studio / SDK 34+, JDK 17, Flutter SDK | **analyzed** (release build reaches R8; APK not produced on this 4 GB host) |
 | iOS 13+ | Flutter | pure Dart | QR/IP:port by default; mDNS + UDP opt-in | macOS + Xcode 15+, CocoaPods | **untested** (requires macOS) |
 
 The core logic is platform-independent Dart and is exercised in the Dart VM by
@@ -122,8 +122,9 @@ Windows Defender Firewall. Allow the app for **Private** networks only:
   app in the foreground or disable battery optimisation for PeerShare.
 * Android 13+ requires the nearby-devices permission; fall back to QR/manual if
   denied.
-* `flutter build apk` requires a working JDK 17; the current host has a
-  JBR/`JAVA_HOME` execution problem, so only `flutter analyze` is green here.
+* `flutter build apk` needs the JDK 17 that Flutter is configured to use and NDK
+  28.2; on a 4 GB host the R8 release-shrinking step needs other apps closed or
+  a debug build (`flutter build apk --debug`).
 
 ### iOS
 

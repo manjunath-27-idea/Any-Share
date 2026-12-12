@@ -123,9 +123,9 @@ flutter run -d windows    # or macos / linux
 ```
 
 > The Windows desktop build needs the Visual Studio **Desktop development with
-> C++** workload (MSVC, CMake, Windows 10 SDK). The current machine lacks it, so
-> `flutter run -d windows` cannot link here; `flutter analyze` and
-> `flutter test` both pass. See `docs/PLATFORM-MATRIX.md`.
+> C++** workload (MSVC, CMake, Windows 10 SDK). With that workload installed,
+> `flutter build windows --release` links and the app launches here; the
+> two-device manual checklist is still pending. See `docs/PLATFORM-MATRIX.md`.
 
 ### Run two headless nodes on one machine (acceptance testing)
 

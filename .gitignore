@@ -27,6 +27,7 @@ app/.flutter-plugins
 app/.flutter-plugins-dependencies
 app/.packages
 app/android/.gradle/
+app/android/.kotlin/
 app/android/local.properties
 app/android/key.properties
 app/android/app/debug/

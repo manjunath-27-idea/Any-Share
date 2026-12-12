@@ -162,7 +162,9 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(height: 22),
           _SectionHeader(
             title: 'Nearby',
-            subtitle: nearby.isEmpty
+            subtitle: !controller.discoveryEnabled
+                ? 'Visible on LAN is off'
+                : nearby.isEmpty
                 ? 'Listening for announcements'
                 : 'Devices visible on this network',
             action: IconButton(
@@ -172,9 +174,14 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
           if (nearby.isEmpty)
-            const _EmptyCard(
-              icon: Icons.radar,
-              text: 'Searching for PeerShare devices on this LAN…',
+            _EmptyCard(
+              icon: controller.discoveryEnabled
+                  ? Icons.radar
+                  : Icons.wifi_off_outlined,
+              text: controller.discoveryEnabled
+                  ? 'Searching for PeerShare devices on this LAN…'
+                  : 'Turn on “Visible on LAN” in Settings, or add a device '
+                        'by address with +.',
             )
           else
             ...nearby.map((peer) => _NearbyTile(peer: peer)),
@@ -260,7 +267,7 @@ class _IdentityCard extends StatelessWidget {
               runSpacing: 10,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                FilledButton.tonalIcon(
+                FilledButton.icon(
                   onPressed: () => showMyCodeDialog(context),
                   icon: const Icon(Icons.qr_code_2),
                   label: const Text('Show pairing code'),
@@ -274,8 +281,8 @@ class _IdentityCard extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              'Discovery: ${controller.discoveryStatus} · TLS 1.3 pinned · '
-              'no internet required',
+              '${controller.discoveryEnabled ? 'Visible on LAN: ${controller.discoveryStatus}' : 'Visible on LAN: off'} · '
+              'TLS 1.3 pinned · no internet required',
               style: theme.textTheme.bodySmall,
             ),
           ],
