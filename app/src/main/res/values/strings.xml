@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">Any-Share</string>
+    <string name="action_retry">Retry queued work</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_my_code">My code</string>
+    <string name="action_show_pairing_code">Show pairing code</string>
+    <string name="action_pair_device">Pair device</string>
+    <string name="action_pair">Pair</string>
+    <string name="action_add_by_address">Add by address</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_close">Close</string>
+    <string name="action_done">Done</string>
+    <string name="action_scan">Scan</string>
+    <string name="action_save">Save</string>
+    <string name="action_back">Back</string>
+    <string name="action_attach_file">Attach file</string>
+    <string name="action_send_message">Send message</string>
+    <string name="action_torch">Toggle torch</string>
+    <string name="action_switch_camera">Switch camera</string>
+    <string name="starting_service">Starting local service…</string>
+    <string name="could_not_start">Any-Share could not start</string>
+</resources>

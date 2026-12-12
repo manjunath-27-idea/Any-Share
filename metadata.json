@@ -1,0 +1,6 @@
+{
+  "name": "Any-Share",
+  "description": "Offline-first, LAN-only encrypted chat and resumable large-file transfer with pinned TLS 1.3 and per-chat sandboxed commands.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
