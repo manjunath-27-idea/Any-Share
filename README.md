@@ -1,9 +1,9 @@
-# PeerShare
+# Any-Share
 
 **Offline-first, LAN-only chat and resumable large-file transfer for Windows,
 macOS, Linux, Android and iOS.**
 
-PeerShare has no cloud, no accounts, no telemetry and no internet dependency.
+Any-Share has no cloud, no accounts, no telemetry and no internet dependency.
 Two devices on the same network connect explicitly, pair with a six-digit
 offline code or QR, and then talk directly over pinned TLS 1.3. Files resume
 byte-exactly after a crash, Wi-Fi change or app restart.
@@ -21,6 +21,15 @@ byte-exactly after a crash, Wi-Fi change or app restart.
    QR / IP:port      optional "Visible      HTTPS server :53317    pinned HTTPS
   (always works)      on LAN" (off)         TLS 1.3 + P-256         client
 ```
+
+![Any-Share running on Windows 11](docs/screenshots/any-share-windows.png)
+
+*Any-Share on Windows 11 — dark theme, LAN visibility off by default.*
+
+> **Name note:** the app is **Any-Share**. The Dart packages and protocol
+> identifiers keep the original `peershare` name (`packages/peershare_core`,
+> `peershare://pair?...`, `peershare_app.exe`) so existing pinned devices and
+> deep links keep working.
 
 ## What works today (Phase 1)
 
@@ -158,7 +167,7 @@ dart run tool/bench_transfer.dart 256
 | Raw `dart:io` TLS to a loopback `HttpServer` | **10–12 MiB/s** |
 | Raw TCP loopback | **~86 MiB/s** |
 | Pure-Dart SHA-256 (`package:crypto` / pointycastle) | **~21–22 MiB/s** |
-| PeerShare end-to-end, 64 MiB file, 4 workers, 4 MiB batched requests | **2.4–5.2 MiB/s** (machine-load dependent) |
+| Any-Share end-to-end, 64 MiB file, 4 workers, 4 MiB batched requests | **2.4–5.2 MiB/s** (machine-load dependent) |
 
 The 50 MiB/s acceptance target from the specification is **not met by the
 pragmatic Dart track on this machine**. The bottleneck is the Dart

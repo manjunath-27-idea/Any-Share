@@ -15,20 +15,20 @@ flutter analyze
 flutter build macos --release
 
 mkdir -p "$dist"
-app_bundle="$app/build/macos/Build/Products/Release/PeerShare.app"
+app_bundle="$app/build/macos/Build/Products/Release/Any-Share.app"
 if [[ ! -d "$app_bundle" ]]; then
   app_bundle="$(find "$app/build/macos" -maxdepth 4 -name '*.app' -type d | head -n1)"
 fi
 [[ -d "$app_bundle" ]] || { echo "macOS app bundle not found" >&2; exit 1; }
 
-rm -rf "$dist/PeerShare.app"
-cp -R "$app_bundle" "$dist/PeerShare.app"
+rm -rf "$dist/Any-Share.app"
+cp -R "$app_bundle" "$dist/Any-Share.app"
 
-zip_path="$root/dist/PeerShare-macos.zip"
+zip_path="$root/dist/Any-Share-macos.zip"
 rm -f "$zip_path"
-ditto -c -k --sequesterRsrc --keepParent "$dist/PeerShare.app" "$zip_path"
+ditto -c -k --sequesterRsrc --keepParent "$dist/Any-Share.app" "$zip_path"
 
 echo
-echo "macOS app: $dist/PeerShare.app"
+echo "macOS app: $dist/Any-Share.app"
 echo "Zip:       $zip_path"
 echo "Unsigned. For distribution set DEVELOPMENT_TEAM, codesign, then notarize."

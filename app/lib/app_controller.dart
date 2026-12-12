@@ -70,7 +70,7 @@ class AppController extends ChangeNotifier {
         storageDir: storage.path,
         downloadsDir: downloads == null
             ? '${storage.path}${Platform.pathSeparator}Downloads'
-            : '${downloads.path}${Platform.pathSeparator}PeerShare',
+            : '${downloads.path}${Platform.pathSeparator}Any-Share',
         enableMdns: true,
       );
       _core = core;
@@ -225,7 +225,7 @@ class AppController extends ChangeNotifier {
   Future<PairResult> pairFromLink(String link) async {
     final parsed = PairLink.tryParse(link);
     if (parsed == null) {
-      throw const FormatException('That is not a PeerShare pairing link.');
+      throw const FormatException('That is not an Any-Share pairing link.');
     }
     return pair(host: parsed.host, port: parsed.port, otp: parsed.otp);
   }
@@ -363,7 +363,7 @@ class AppController extends ChangeNotifier {
 
   PeerShare _requireCore() {
     final core = _core;
-    if (core == null) throw StateError('PeerShare is not initialized');
+    if (core == null) throw StateError('Any-Share is not initialized');
     return core;
   }
 

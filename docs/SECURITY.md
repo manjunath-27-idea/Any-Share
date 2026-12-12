@@ -1,6 +1,6 @@
-# PeerShare security model and threat analysis
+# Any-Share security model and threat analysis
 
-PeerShare is a LAN tool. It assumes the network is untrusted and hostile but
+Any-Share is a LAN tool. It assumes the network is untrusted and hostile but
 does **not** attempt to hide traffic patterns or protect against a compromised
 local device. This document states what is defended, what is not, and why.
 
@@ -93,7 +93,7 @@ route; every other request signs the body hash. See limitation L5.
 
 ### 3.6 Discovery privacy: silence by default
 
-PeerShare sends **no** mDNS, multicast or broadcast traffic until the user turns
+Any-Share sends **no** mDNS, multicast or broadcast traffic until the user turns
 on **Visible on LAN**. With it off:
 
 * no discovery socket is opened and no timer is scheduled;
@@ -105,7 +105,7 @@ When the user opts in, beacons and mDNS contain no permanent DeviceID. They
 carry:
 
 * a random per-process instance id (changes every start),
-* the user alias (optional stealth mode replaces it with "PeerShare device"),
+* the user alias (optional stealth mode replaces it with "Any-Share device"),
 * the HTTPS port,
 * a rotating tag `HMAC-SHA256(deviceId, "peershare-eid-v1|bucket")[:24]` that
   changes every 10 minutes and can only be correlated by devices that already
@@ -172,7 +172,7 @@ remains the Phase 2 hardening step.
 
 ## 4. Security non-goals (Phase 1)
 
-* Hiding that PeerShare is running or that two devices are communicating.
+* Hiding that Any-Share is running or that two devices are communicating.
 * Protecting against a compromised OS, keylogger, or malware with the same user
   privileges.
 * Remote shell/terminal access, arbitrary binaries, or execution outside the
@@ -189,7 +189,7 @@ remains the Phase 2 hardening step.
 | --- | --- | --- | --- |
 | L1 | Dart `SecurityContext` cannot force a minimum TLS version; the app relies on BoringSSL's default (TLS 1.2+ with 1.3 preferred). | A peer could theoretically negotiate <1.3 if a future BoringSSL default regresses. | Documented; verify negotiated version in a native build/Phase 2; pin BoringSSL defaults via a custom engine or native transport. |
 | L2 | Private key and history are unencrypted on disk. | Local file read = impersonation + history disclosure. | OS sandbox + `chmod 600`; Phase 2 migration to Keychain/Keystore + SQLCipher (see §6). |
-| L3 | The `DeviceID` is derivable from the TLS certificate by an active prober, even with discovery off. | The listener reveals that a PeerShare-like service exists and its stable key hash. | `/hello` carries no identity; pairing still needs the 60 s OTP; documented in §3.7. A closed-port mode is Phase 2. |
+| L3 | The `DeviceID` is derivable from the TLS certificate by an active prober, even with discovery off. | The listener reveals that a Any-Share-like service exists and its stable key hash. | `/hello` carries no identity; pairing still needs the 60 s OTP; documented in §3.7. A closed-port mode is Phase 2. |
 | L4 | A malicious paired contact can send arbitrarily many messages/files (no per-peer quota). | Disk/CPU exhaustion. | Body size caps, transfer file/size caps, UI limits; Phase 2 quotas. |
 | L5 | The chunk signature covers transfer/file id, method, timestamp and nonce, but **not** `x-ps-offset` or `x-ps-chunk-count`; integrity of the bytes and the framing header is provided by TLS. | An on-path attacker who breaks TLS could rewrite a chunk's offset. TLS 1.3 AEAD makes this a non-issue without key compromise. | Include offset/count in the canonical string in protocol v2. |
 | L6 | `/hello` is unsigned and includes no identity now, but it still confirms the service and protocol version. | Service fingerprinting only; no alias, key, port or DeviceID. | Acceptable; no secrets returned. Add a signed challenge in a later protocol version if needed. |
@@ -260,7 +260,7 @@ chat…”, and “risky received files are quarantined…”.
   point the client at a different server on the same port). The client must
   throw `ApiException` (“Peer did not present a pinned certificate”) and no
   request body may reach the server.
-* The e2e test does this with a second `PeerShare` instance and a wrong
+* The e2e test does this with a second `Any-Share` instance and a wrong
   `expectedDeviceId`.
 
 ### 7.3 Verify pairing throttle

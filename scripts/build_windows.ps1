@@ -29,7 +29,7 @@ try {
         $bundle = Join-Path $app 'build\windows\runner\Release'
     }
     Copy-Item -Recurse -Force (Join-Path $bundle '*') $dist
-    $zip = Join-Path $root 'dist\PeerShare-windows-x64.zip'
+    $zip = Join-Path $root 'dist\Any-Share-windows-x64.zip'
     if (Test-Path $zip) { Remove-Item $zip -Force }
     Compress-Archive -Path (Join-Path $dist '*') -DestinationPath $zip
     Write-Host "`nWindows bundle: $dist"

@@ -20,7 +20,7 @@ class HomeScreen extends StatelessWidget {
           children: [
             Icon(Icons.hub_outlined),
             SizedBox(width: 10),
-            Text('PeerShare'),
+            Text('Any-Share'),
           ],
         ),
         actions: [
@@ -76,7 +76,7 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'PeerShare could not start',
+                'Any-Share could not start',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 8),
@@ -179,7 +179,7 @@ class HomeScreen extends StatelessWidget {
                   ? Icons.radar
                   : Icons.wifi_off_outlined,
               text: controller.discoveryEnabled
-                  ? 'Searching for PeerShare devices on this LAN…'
+                  ? 'Searching for Any-Share devices on this LAN…'
                   : 'Turn on “Visible on LAN” in Settings, or add a device '
                         'by address with +.',
             )

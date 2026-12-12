@@ -1,4 +1,4 @@
-# PeerShare Protocol (v1)
+# Any-Share Protocol (v1)
 
 This document is the implementation contract for `packages/peershare_core`.
 It describes what goes on the wire; it is deliberately independent of the
@@ -16,7 +16,7 @@ cloud component.
 | mDNS/DNS-SD, `_appshare._tcp.local` (opt-in) | UDP multicast | **5353** (standard) |
 
 Discovery is **off by default**: until the user turns on **Visible on LAN**,
-PeerShare opens none of the UDP sockets above and sends no unsolicited traffic.
+Any-Share opens none of the UDP sockets above and sends no unsolicited traffic.
 The HTTPS listener is always open so already-paired devices can reconnect.
 
 All API payloads are JSON (`content-type: application/json`). Chunk uploads are
@@ -65,7 +65,7 @@ No mDNS, multicast, broadcast or BLE traffic is involved in this path.
 
 Only active while **Visible on LAN** is on.
 
-The service instance is named `PeerShare-<hex>._appshare._tcp.local`, with a
+The service instance is named `Any-Share-<hex>._appshare._tcp.local`, with a
 target host `peershare-<hex>.local`. The responder answers PTR/SRV/TXT/A/AAAA
 queries and publishes TTL 120 s. The TXT record carries `alias`, `v=1`,
 `device` (short id) and `tag`.
@@ -386,7 +386,7 @@ Response: `{"ok": true, "path": "…", "sha256": "…"}`. On mismatch:
 
 Files land in the configured Downloads folder (default
 `<app support>/peershare/Downloads`, or the platform Downloads directory plus
-`PeerShare`). Names are sanitised against traversal and control characters,
+`Any-Share`). Names are sanitised against traversal and control characters,
 truncated to 180 chars preserving the extension, and de-duplicated with ` (n)`.
 
 Before the atomic move, the receiver classifies the file. Executable/script

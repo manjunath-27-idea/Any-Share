@@ -75,7 +75,7 @@ Windows Defender Firewall. Allow the app for **Private** networks only:
   protection → Allow an app through firewall → add `peershare_app.exe` for
   Private.
 * Or, from an elevated PowerShell:
-  `New-NetFirewallRule -DisplayName "PeerShare" -Direction Inbound -Program "<path>\peershare_app.exe" -Profile Private -Action Allow -Protocol TCP -LocalPort 53317`
+  `New-NetFirewallRule -DisplayName "Any-Share" -Direction Inbound -Program "<path>\peershare_app.exe" -Profile Private -Action Allow -Protocol TCP -LocalPort 53317`
   and matching UDP rules for 53318/5353 only if you plan to use “Visible on LAN”.
 
 ### Linux
@@ -119,7 +119,7 @@ Windows Defender Firewall. Allow the app for **Private** networks only:
   Doze may suspend sockets. Implement the service in Phase 2 (manifest
   permissions are present).
 * Some OEM ROMs (Xiaomi, Huawei) kill background sockets aggressively; keep the
-  app in the foreground or disable battery optimisation for PeerShare.
+  app in the foreground or disable battery optimisation for Any-Share.
 * Android 13+ requires the nearby-devices permission; fall back to QR/manual if
   denied.
 * `flutter build apk` needs the JDK 17 that Flutter is configured to use and NDK

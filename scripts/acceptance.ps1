@@ -27,7 +27,7 @@ do {
 
 New-Item -ItemType Directory -Force -Path $aDir, $bDir | Out-Null
 
-function Stop-PeerShareNodes([string]$marker) {
+function Stop-Any-ShareNodes([string]$marker) {
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
         Where-Object {
             $_.Name -in @('dart.exe', 'dartvm.exe') -and
@@ -112,6 +112,6 @@ try {
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
         }
     }
-    Stop-PeerShareNodes $work
+    Stop-Any-ShareNodes $work
     Pop-Location
 }

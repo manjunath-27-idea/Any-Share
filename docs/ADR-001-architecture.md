@@ -2,12 +2,12 @@
 
 - **Status:** accepted (Phase 1)
 - **Date:** 2026-12-11
-- **Deciders:** PeerShare maintainers
+- **Deciders:** Any-Share maintainers
 - **Scope:** the pragmatic HTTPS/MVP track requested for Phase 1
 
 ## Context
 
-PeerShare must work with **zero internet access** on Windows, macOS, Linux,
+Any-Share must work with **zero internet access** on Windows, macOS, Linux,
 Android and iOS. It needs explicit or opt-in LAN discovery, offline pairing,
 encrypted chat, resumable large-file transfer, persistent device identity, strict
 per-contact pinning and a deliberately narrow, opt-in per-chat command sandbox.

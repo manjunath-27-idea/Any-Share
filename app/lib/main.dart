@@ -36,7 +36,7 @@ class _PeerShareAppState extends State<PeerShareApp> {
     return AppScope(
       controller: _controller,
       child: MaterialApp(
-        title: 'PeerShare',
+        title: 'Any-Share',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           colorScheme: ColorScheme.fromSeed(seedColor: seed),

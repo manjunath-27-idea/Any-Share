@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>PeerShare</string>
+	<string>Any-Share</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -27,14 +27,14 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>PeerShare uses your local network to discover nearby devices and send messages and files directly, without any cloud service.</string>
+	<string>Any-Share uses your local network to discover nearby devices and send messages and files directly, without any cloud service.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_appshare._tcp</string>
 		<string>_appshare._tcp.local</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Scan a PeerShare pairing QR code shown by another device on your LAN.</string>
+	<string>Scan a Any-Share pairing QR code shown by another device on your LAN.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Select photos and GIFs to send to a paired device.</string>
 	<key>UIApplicationSceneManifest</key>

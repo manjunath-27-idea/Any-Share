@@ -26,7 +26,7 @@ then records the results from the current build. Automated tests live in
 
 ### 1.2 Core end-to-end tests — `packages/peershare_core/test/e2e_test.dart`
 
-15 tests, all passing. Each test starts two real `PeerShare` instances on
+15 tests, all passing. Each test starts two real `Any-Share` instances on
 ephemeral loopback ports with discovery disabled, performs a real TLS + OTP
 pairing, and exercises the wire protocol.
 
@@ -129,7 +129,7 @@ Run this on the target OS pair before shipping.
 ### 4.1 Visibility and explicit connect
 
 1. Connect both devices to the same Wi-Fi; disable mobile data.
-2. Start PeerShare on both with **Visible on LAN** off (default).
+2. Start Any-Share on both with **Visible on LAN** off (default).
    Expected: the other device does **not** appear under **Nearby**.
 3. Capture with Wireshark for 30 s. Expected: **zero** packets to UDP 5353 or
    UDP 53318; only the open TCP 53317 listener is visible.

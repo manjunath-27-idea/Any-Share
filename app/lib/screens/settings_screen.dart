@@ -234,7 +234,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         subtitle: const Text(
                           'Only used while Visible on LAN is on. Paired contacts '
                           'still recognise your rotating tag; unpaired devices '
-                          'only see "PeerShare device".',
+                          'only see "Any-Share device".',
                         ),
                         value: _stealth,
                         onChanged: _discovery
@@ -249,7 +249,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         leading: Icon(Icons.lock_outline),
                         title: Text('No unsolicited traffic when off'),
                         subtitle: Text(
-                          'With Visible on LAN off, PeerShare opens no '
+                          'With Visible on LAN off, Any-Share opens no '
                           'multicast or broadcast sockets. Returning sessions '
                           'reconnect only to addresses you already paired with.',
                         ),
@@ -344,7 +344,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       ListTile(
                         leading: Icon(Icons.info_outline),
-                        title: Text('PeerShare'),
+                        title: Text('Any-Share'),
                         subtitle: Text(
                           'Offline-first LAN chat and large-file transfer. '
                           'No cloud, no accounts, no internet.',

@@ -48,7 +48,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   Win32Window::Point origin(std::max(0, (work_width - width) / 2),
                             std::max(0, (work_height - height) / 2));
   Win32Window::Size size(width, height);
-  if (!window.Create(L"PeerShare", origin, size)) {
+  if (!window.Create(L"Any-Share", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

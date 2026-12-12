@@ -29,6 +29,6 @@ void main() {
     );
     await tester.pump();
     expect(find.text('Starting local service…'), findsOneWidget);
-    expect(find.text('PeerShare'), findsOneWidget);
+    expect(find.text('Any-Share'), findsOneWidget);
   });
 }

@@ -5,7 +5,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 app="$root/app"
 dist="$root/dist/linux"
-archive="$root/dist/PeerShare-linux-x64.tar.gz"
+archive="$root/dist/Any-Share-linux-x64.tar.gz"
 
 command -v flutter >/dev/null 2>&1 || { echo "flutter is not on PATH" >&2; exit 1; }
 

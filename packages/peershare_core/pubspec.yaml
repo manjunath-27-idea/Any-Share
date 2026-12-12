@@ -1,5 +1,5 @@
 name: peershare_core
-description: Offline-first LAN discovery, pairing, chat and resumable transfer core for PeerShare.
+description: Offline-first LAN discovery, pairing, chat and resumable transfer core for Any-Share.
 version: 1.0.0
 publish_to: none
 
