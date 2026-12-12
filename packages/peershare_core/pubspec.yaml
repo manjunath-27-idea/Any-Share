@@ -1,0 +1,17 @@
+name: peershare_core
+description: Offline-first LAN discovery, pairing, chat and resumable transfer core for Any-Share.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ">=3.6.0 <4.0.0"
+
+dependencies:
+  asn1lib: ^1.5.8
+  basic_utils: ^5.8.2
+  crypto: ^3.0.6
+  pointycastle: ^4.0.0
+
+dev_dependencies:
+  lints: ^5.1.1
+  test: ^1.25.15

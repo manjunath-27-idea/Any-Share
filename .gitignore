@@ -7,6 +7,19 @@ build/
 dist/
 *.lock.bak
 
+# Gradle / Android
+.gradle/
+local.properties
+.kotlin/
+*.apk
+*.aab
+captures/
+
+# Signing material (never commit keys)
+*.keystore
+*.jks
+android-kotlin/debug.keystore
+
 # IDE
 .idea/
 *.iml
